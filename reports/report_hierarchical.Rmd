@@ -1,0 +1,309 @@
+---
+title: "Hierarchical Generalized Linear Mixed Model Analysis"
+author: "Research Team"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+fontsize: 11pt
+geometry: margin=2.5cm
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE
+)
+
+library(lme4)
+library(dplyr)
+
+load("../results/workspace.RData")
+```
+
+# Overview
+
+This report summarizes the multilevel analysis of the adaptive remedial learning dataset.
+
+The response variable is:
+
+\[
+Y_{ijkl}
+=
+\begin{cases}
+1 & \text{Correct}\\
+0 & \text{Incorrect}
+\end{cases}
+\]
+
+A generalized linear mixed model (GLMM) with a logit link was employed because:
+
+* the outcome is binary;
+* observations are nested within students;
+* students are nested within classes;
+* classes are nested within schools.
+
+---
+
+# Dataset Summary
+
+```{r}
+hierarchy
+```
+
+---
+
+# Modeling Strategy
+
+The models are fitted sequentially.
+
+1. Null Model
+2. Attempt Model
+3. Learning Model
+4. Growth Model
+5. Full Learning Model
+
+Each subsequent model extends the previous model.
+
+---
+
+# Model 0 — Null Model
+
+## Objective
+
+Estimate the baseline variance attributable to the hierarchical structure before introducing explanatory variables.
+
+The model is
+
+\[
+\text{logit}(P(Y=1))
+=
+\beta_0
++
+u_{class}
++
+u_{student}
+\]
+
+This model answers:
+
+* Do students differ?
+* Do classes differ?
+
+---
+
+## Results
+
+```{r}
+summary(model_null)
+```
+
+---
+
+## Interpretation
+
+The null model estimates the amount of variation explained solely by the clustering structure.
+
+Large random-effect variances indicate substantial between-class or between-student heterogeneity.
+
+---
+
+# Model 1 — Attempt Model
+
+## Objective
+
+Determine whether remedial learning significantly changes the probability of answering correctly.
+
+The model becomes
+
+\[
+Y
+\sim
+Attempt
++
+(1|Class)
++
+(1|Student)
+\]
+
+---
+
+## Results
+
+```{r}
+summary(model_attempt)
+```
+
+---
+
+## Likelihood Ratio Test
+
+```{r}
+anova(
+  model_null,
+  model_attempt,
+  test = "Chisq"
+)
+```
+
+---
+
+## Interpretation
+
+This comparison evaluates whether adding the learning stage significantly improves model fit.
+
+---
+
+# Model 2 — Learning Model
+
+## Objective
+
+Control for systematic differences among questions and mathematical topics.
+
+Predictors:
+
+* Attempt
+* Item
+* Topic
+
+---
+
+## Results
+
+```{r}
+summary(model_learning)
+```
+
+---
+
+## Model Comparison
+
+```{r}
+anova(
+  model_attempt,
+  model_learning,
+  test = "Chisq"
+)
+```
+
+---
+
+## Interpretation
+
+This model evaluates whether differences in item difficulty and mathematical topic explain additional variation beyond learning stage.
+
+---
+
+# Model 3 — Growth Model
+
+## Objective
+
+Allow students to improve at different rates.
+
+Instead of assuming identical learning trajectories,
+
+\[
+(Attempt|Student)
+\]
+
+permits each student to have an individual learning slope.
+
+---
+
+## Results
+
+```{r}
+summary(model_growth)
+```
+
+---
+
+## Model Comparison
+
+```{r}
+anova(
+  model_learning,
+  model_growth,
+  test = "Chisq"
+)
+```
+
+---
+
+## Interpretation
+
+A significant likelihood-ratio test indicates that students exhibit heterogeneous learning trajectories.
+
+---
+
+# Model 4 — Full Learning Model
+
+## Objective
+
+Investigate which characteristics of the remedial process influence learning success.
+
+Predictors include:
+
+* Item
+* Package
+* Time spent answering
+* Emotional response variables (if available)
+
+---
+
+## Results
+
+```{r}
+summary(model_full)
+```
+
+---
+
+## Interpretation
+
+Unlike previous models, this model focuses on the remedial process itself rather than comparing diagnostic and remedial phases.
+
+Therefore, it is fitted only to Remedial 1 observations.
+
+Because the dataset differs from previous models, likelihood-ratio comparisons with earlier models are not appropriate.
+
+---
+
+# Discussion
+
+The hierarchical modelling strategy separates three sources of variation:
+
+* differences among students,
+* differences among classes,
+* differences produced by the learning intervention.
+
+The progressive modelling approach demonstrates whether increasingly complex representations of the learning process improve predictive performance.
+
+---
+
+# Main Findings
+
+```{r}
+cat("Number of students :", hierarchy$students, "\n")
+cat("Number of classes  :", hierarchy$classes, "\n")
+cat("Observations       :", hierarchy$observations, "\n")
+```
+
+---
+
+# Conclusions
+
+The multilevel analysis demonstrates how learning performance changes after remedial instruction while accounting for the nested educational structure.
+
+The modelling framework is extensible to future datasets involving multiple remedial stages (Remedial 2, Remedial 3, etc.), additional schools, and longitudinal follow-up measurements.
+
+---
+
+# Session Information
+
+```{r}
+sessionInfo()
+```
