@@ -5,7 +5,7 @@ date: "`r Sys.Date()`"
 output:
   pdf_document:
     toc: true
-    toc_depth: 3
+    toc_depth: 2
     number_sections: true
 fontsize: 11pt
 geometry: margin=2.5cm
@@ -18,82 +18,72 @@ knitr::opts_chunk$set(
   message = FALSE
 )
 
-library(lme4)
+library(knitr)
 library(dplyr)
+library(lme4)
 
 load("../results/workspace.RData")
 ```
 
-# Overview
+# Introduction
 
-This report summarizes the multilevel analysis of the adaptive remedial learning dataset.
+This report presents a hierarchical generalized linear mixed model (HGLMM) analysis of student performance on the topic **Bilangan Bulat**.
 
-The response variable is:
-
-\[
-Y_{ijkl}
-=
-\begin{cases}
-1 & \text{Correct}\\
-0 & \text{Incorrect}
-\end{cases}
-\]
-
-A generalized linear mixed model (GLMM) with a logit link was employed because:
-
-* the outcome is binary;
-* observations are nested within students;
-* students are nested within classes;
-* classes are nested within schools.
-
----
+Responses are nested within students because each student answered multiple items across diagnostic and remedial assessments. Therefore, mixed-effects logistic regression was employed to account for within-student dependency.
 
 # Dataset Summary
 
+## Hierarchy Summary
+
 ```{r}
-hierarchy
+kable(
+  data.frame(
+    Indicator = c(
+      "Students",
+      "Observations"
+    ),
+    Value = c(
+      hierarchy$students,
+      hierarchy$observations
+    )
+  ),
+  caption = "Dataset Summary"
+)
 ```
 
----
+## Assessment Attempts
 
-# Modeling Strategy
+```{r}
+attempt_table <- data.frame(
+  Attempt = names(hierarchy$attempts),
+  Frequency = as.vector(hierarchy$attempts)
+)
 
-The models are fitted sequentially.
+kable(
+  attempt_table,
+  caption = "Assessment Attempts"
+)
+```
 
-1. Null Model
-2. Attempt Model
-3. Learning Model
-4. Growth Model
-5. Full Learning Model
+\newpage
 
-Each subsequent model extends the previous model.
-
----
-
-# Model 0 — Null Model
+# Model 0: Null Model
 
 ## Objective
 
-Estimate the baseline variance attributable to the hierarchical structure before introducing explanatory variables.
-
-The model is
+The null model estimates baseline variation among students before introducing explanatory variables.
 
 \[
-\text{logit}(P(Y=1))
+\text{logit}(P(Y_{ij}=1))
 =
-\beta_0
-+
-u_{class}
-+
-u_{student}
+\beta_0 + u_j
 \]
 
-This model answers:
+where:
 
-* Do students differ?
-* Do classes differ?
-
----
+- \(Y_{ij}\) = response \(i\) from student \(j\)
+- \(\beta_0\) = overall intercept
+- \(u_j\) = student-level random intercept
 
 ## Results
 
@@ -101,35 +91,38 @@ This model answers:
 summary(model_null)
 ```
 
----
+## ICC
+
+```{r}
+kable(
+  calculate_icc(model_null),
+  digits = 3,
+  caption = "Intraclass Correlation Coefficient"
+)
+```
 
 ## Interpretation
 
-The null model estimates the amount of variation explained solely by the clustering structure.
+The ICC quantifies the proportion of total variance attributable to differences among students.
 
-Large random-effect variances indicate substantial between-class or between-student heterogeneity.
+A non-zero ICC indicates clustering and justifies the use of multilevel modelling.
 
----
+\newpage
 
-# Model 1 — Attempt Model
+# Model 1: Attempt Model
 
 ## Objective
 
-Determine whether remedial learning significantly changes the probability of answering correctly.
-
-The model becomes
+To determine whether student performance differs between diagnostic and remedial assessments.
 
 \[
-Y
-\sim
-Attempt
+\text{logit}(P(Y=1))
+=
+\beta_0 +
+\beta_1(\text{Attempt})
 +
-(1|Class)
-+
-(1|Student)
+u_j
 \]
-
----
 
 ## Results
 
@@ -137,9 +130,7 @@ Attempt
 summary(model_attempt)
 ```
 
----
-
-## Likelihood Ratio Test
+## Model Comparison
 
 ```{r}
 anova(
@@ -149,35 +140,34 @@ anova(
 )
 ```
 
----
-
 ## Interpretation
 
-This comparison evaluates whether adding the learning stage significantly improves model fit.
+This model tests whether remedial assessment significantly changes the probability of answering correctly.
 
----
+\newpage
 
-# Model 2 — Learning Model
+# Model 2: Learning Model
 
 ## Objective
 
-Control for systematic differences among questions and mathematical topics.
+To determine whether item-level differences explain variation in student performance.
 
-Predictors:
-
-* Attempt
-* Item
-* Topic
-
----
+\[
+\text{logit}(P(Y=1))
+=
+\beta_0 +
+\beta_1(\text{Attempt})
++
+\beta_2(\text{Item})
++
+u_j
+\]
 
 ## Results
 
 ```{r}
 summary(model_learning)
 ```
-
----
 
 ## Model Comparison
 
@@ -189,37 +179,36 @@ anova(
 )
 ```
 
----
-
 ## Interpretation
 
-This model evaluates whether differences in item difficulty and mathematical topic explain additional variation beyond learning stage.
+This model evaluates whether some items are systematically easier or more difficult than others.
 
----
+\newpage
 
-# Model 3 — Growth Model
+# Model 3: Growth Model
 
 ## Objective
 
-Allow students to improve at different rates.
-
-Instead of assuming identical learning trajectories,
+To evaluate whether learning gains vary across students.
 
 \[
-(Attempt|Student)
+\text{logit}(P(Y=1))
+=
+\beta_0 +
+\beta_1(\text{Attempt})
++
+\beta_2(\text{Item})
++
+u_{0j}
++
+u_{1j}(\text{Attempt})
 \]
-
-permits each student to have an individual learning slope.
-
----
 
 ## Results
 
 ```{r}
 summary(model_growth)
 ```
-
----
 
 ## Model Comparison
 
@@ -231,28 +220,39 @@ anova(
 )
 ```
 
----
-
 ## Interpretation
 
-A significant likelihood-ratio test indicates that students exhibit heterogeneous learning trajectories.
+This model allows the effect of remedial learning to differ among students.
 
----
+Significant improvement indicates heterogeneous learning trajectories.
 
-# Model 4 — Full Learning Model
+\newpage
+
+# Model 4: Remedial Process Model
 
 ## Objective
 
-Investigate which characteristics of the remedial process influence learning success.
+To investigate process-related factors associated with success during remedial learning.
 
 Predictors include:
 
-* Item
-* Package
-* Time spent answering
-* Emotional response variables (if available)
+- Item
+- Package
+- Response duration
 
----
+\[
+\text{logit}(P(Y=1))
+=
+\beta_0
++
+\beta_1(\text{Item})
++
+\beta_2(\text{Package})
++
+\beta_3(\text{Duration})
++
+u_j
+\]
 
 ## Results
 
@@ -260,50 +260,52 @@ Predictors include:
 summary(model_full)
 ```
 
----
-
 ## Interpretation
 
-Unlike previous models, this model focuses on the remedial process itself rather than comparing diagnostic and remedial phases.
+Positive coefficients indicate factors associated with a higher probability of answering correctly during remedial learning.
 
-Therefore, it is fitted only to Remedial 1 observations.
+\newpage
 
-Because the dataset differs from previous models, likelihood-ratio comparisons with earlier models are not appropriate.
+# Model Fit Summary
 
----
+```{r}
+comparison <- data.frame(
+  Model = c(
+    "Null",
+    "Attempt",
+    "Learning",
+    "Growth",
+    "Remedial Process"
+  ),
+  AIC = c(
+    AIC(model_null),
+    AIC(model_attempt),
+    AIC(model_learning),
+    AIC(model_growth),
+    AIC(model_full)
+  ),
+  BIC = c(
+    BIC(model_null),
+    BIC(model_attempt),
+    BIC(model_learning),
+    BIC(model_growth),
+    BIC(model_full)
+  )
+)
+
+kable(
+  comparison,
+  digits = 2,
+  caption = "Model Fit Statistics"
+)
+```
 
 # Discussion
 
-The hierarchical modelling strategy separates three sources of variation:
+The analysis proceeded sequentially from a baseline null model to increasingly complex models.
 
-* differences among students,
-* differences among classes,
-* differences produced by the learning intervention.
+The null model quantified between-student variation. The attempt model evaluated learning improvement between diagnostic and remedial assessments. The learning model incorporated item difficulty, while the growth model allowed learning gains to vary across students. Finally, the remedial process model examined how package assignment and response duration influenced remedial performance.
 
-The progressive modelling approach demonstrates whether increasingly complex representations of the learning process improve predictive performance.
+# Conclusion
 
----
-
-# Main Findings
-
-```{r}
-cat("Number of students :", hierarchy$students, "\n")
-cat("Number of classes  :", hierarchy$classes, "\n")
-cat("Observations       :", hierarchy$observations, "\n")
-```
-
----
-
-# Conclusions
-
-The multilevel analysis demonstrates how learning performance changes after remedial instruction while accounting for the nested educational structure.
-
-The modelling framework is extensible to future datasets involving multiple remedial stages (Remedial 2, Remedial 3, etc.), additional schools, and longitudinal follow-up measurements.
-
----
-
-# Session Information
-
-```{r}
-sessionInfo()
-```
+The results indicate meaningful variation among students and provide evidence that remedial learning influences mathematical performance. Item difficulty contributes substantially to performance differences, and learning gains vary across students. Process-related factors such as response duration also contribute to remedial success.

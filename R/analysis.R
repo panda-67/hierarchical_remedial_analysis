@@ -22,17 +22,13 @@ source("R/functions_hierarchial.R")
 source("R/functions_export.R")
 
 
-# source("R/functions_cleaning.R")
-# source("R/functions_statistics.R")
-# source("R/functions_multilevel.R")
-
 data_raw <- import_all()
 
 validation <- validate_all(data_raw)
 
 print_validation_report(validation)
 
-merged <- merge_all(data_raw)
+merged <- merge_all(data_raw, topic_filter = "Bilangan Bulat")
 
 master <- merged$master
 
@@ -92,6 +88,10 @@ model_null <- fit_null_model(growth_data)
 
 print(summary(model_null))
 
+icc <- calculate_icc(model_null)
+
+print(icc)
+
 ## ------------------------------------------------------------------------
 ## Model 1 : Attempt Model
 ## ------------------------------------------------------------------------
@@ -150,11 +150,11 @@ model_full <- fit_full_model(remedial_data)
 
 print(summary(model_full))
 
-anova(
-  model_growth,
-  model_full,
-  test = "Chisq"
-)
+# anova(
+#   model_growth,
+#   model_full,
+#   test = "Chisq"
+# )
 
 dir.create("results", showWarnings = FALSE)
 
@@ -170,7 +170,7 @@ save(
 
 rmarkdown::render(
   "reports/report_hierarchical.Rmd",
-  output_file = "../report/Hierarchical_Report.pdf"
+  output_file = "../reports/Hierarchical_Report.pdf"
 )
 
 ## ------------------------------------------------------------------------

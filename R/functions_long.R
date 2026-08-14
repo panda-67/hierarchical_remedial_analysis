@@ -94,10 +94,16 @@ convert_duration <- function(data) {
     )
   }
 
-  data |>
+  data <- data |>
     dplyr::mutate(
       durasi_soal = to_seconds(durasi_soal),
       durasi_pembahasan = to_seconds(durasi_pembahasan)
+    )
+
+  data |>
+    dplyr::mutate(
+      durasi_soal_z = as.numeric(scale(durasi_soal)),
+      durasi_pembahasan_z = as.numeric(scale(durasi_pembahasan))
     )
 }
 

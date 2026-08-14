@@ -50,13 +50,13 @@ build_random_effects <- function(
 ) {
   re <- c()
 
-  if (nlevels(data$school) > 1) {
-    re <- c(re, "(1 | school)")
-  }
-
-  if (nlevels(data$class) > 1) {
-    re <- c(re, "(1 | class)")
-  }
+  # if (nlevels(data$school) > 1) {
+  #   re <- c(re, "(1 | school)")
+  # }
+  #
+  # if (nlevels(data$class) > 1) {
+  #   re <- c(re, "(1 | class)")
+  # }
 
   if (random_slope) {
     re <- c(re, "(attempt | nis)")
@@ -101,7 +101,7 @@ fit_attempt_model <- function(data) {
 
 fit_learning_model <- function(data) {
   formula <- paste(
-    "correct ~ attempt + item + topic +",
+    "correct ~ attempt + item +",
     build_random_effects(data)
   )
 
@@ -117,7 +117,7 @@ fit_learning_model <- function(data) {
 
 fit_growth_model <- function(data) {
   formula <- paste(
-    "correct ~ attempt + item + topic +",
+    "correct ~ attempt + item +",
     build_random_effects(
       data,
       random_slope = TRUE
@@ -146,8 +146,7 @@ fit_full_model <- function(data) {
     "correct ~",
     "item +",
     "package +",
-    "durasi_soal +",
-    "(1 | class) +",
+    "durasi_soal_z +",
     "(1 | nis)"
   )
 
@@ -160,4 +159,44 @@ fit_full_model <- function(data) {
       optCtrl = list(maxfun = 2e5)
     )
   )
+}
+
+############################################################
+# INTRACLASS CORRELATION COEFFICIENT (ICC)
+############################################################
+
+calculate_icc <- function(model) {
+  vc <- as.data.frame(
+    lme4::VarCorr(model)
+  )
+
+  residual_var <- (pi^2) / 3
+
+  random_effects <-
+    vc |>
+    dplyr::filter(
+      var1 == "(Intercept)"
+    ) |>
+    dplyr::select(
+      Level = grp,
+      Variance = vcov
+    )
+
+  total_var <-
+    sum(random_effects$Variance) +
+    residual_var
+
+  result <-
+    random_effects |>
+    dplyr::mutate(
+      ICC = Variance / total_var,
+      ICC_percent = ICC * 100
+    )
+
+  attr(
+    result,
+    "total_icc"
+  ) <- sum(result$ICC)
+
+  result
 }

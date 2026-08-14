@@ -8,7 +8,6 @@ merge_student_data <- function(diagnostic, remedial) {
         "school",
         "class",
         "topic",
-        # "nama_siswa",
         "nis"
       ),
       suffix = c("_diag", "_rem")
@@ -27,16 +26,53 @@ check_merge <- function(master) {
   )
 }
 
-merge_all <- function(data_raw) {
+############################################################
+# FILTER TOPIC
+############################################################
+
+filter_topic <- function(data, topic_filter = NULL) {
+  if (is.null(topic_filter)) {
+    return(data)
+  }
+
+  data |>
+    dplyr::filter(
+      stringr::str_detect(
+        stringr::str_to_lower(topic),
+        stringr::str_to_lower(topic_filter)
+      )
+    )
+}
+
+############################################################
+# MERGE ALL
+############################################################
+
+merge_all <- function(
+  data_raw,
+  topic_filter = NULL
+) {
+  diagnostic <-
+    filter_topic(
+      data_raw$diagnostic,
+      topic_filter
+    )
+
+  remedial <-
+    filter_topic(
+      data_raw$remedial,
+      topic_filter
+    )
+
   merged <-
     merge_student_data(
-      data_raw$diagnostic,
-      data_raw$remedial
+      diagnostic,
+      remedial
     )
 
   list(
-    diagnostic = data_raw$diagnostic,
-    remedial = data_raw$remedial,
+    diagnostic = diagnostic,
+    remedial = remedial,
     master = merged,
     report = check_merge(merged)
   )
