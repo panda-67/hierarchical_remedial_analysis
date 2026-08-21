@@ -43,6 +43,7 @@ pivot_analysis_ready <- function(data) {
         topic,
         nis,
         nama_siswa_diag,
+        skor_remed,
         item,
         package
       ),
@@ -78,32 +79,41 @@ parse_answer <- function(data) {
 
 convert_duration <- function(data) {
   to_seconds <- function(x) {
-    ifelse(
-      is.na(x) | x == "-",
-      NA,
-      sapply(
-        strsplit(x, ":"),
-        function(z) {
-          if (length(z) == 2) {
-            as.numeric(z[1]) * 60 + as.numeric(z[2])
-          } else {
-            NA
-          }
+    x <- as.character(x)
+
+    vapply(
+      x,
+      function(z) {
+        if (
+          is.na(z) ||
+            z == "-" ||
+            z == ""
+        ) {
+          return(NA_real_)
         }
-      )
+
+        parts <- strsplit(z, ":", fixed = TRUE)[[1]]
+
+        if (length(parts) != 2) {
+          return(NA_real_)
+        }
+
+        as.numeric(parts[1]) * 60 + as.numeric(parts[2])
+      },
+      numeric(1)
     )
   }
 
-  data <- data |>
-    dplyr::mutate(
-      durasi_soal = to_seconds(durasi_soal),
-      durasi_pembahasan = to_seconds(durasi_pembahasan)
-    )
-
   data |>
     dplyr::mutate(
-      durasi_soal_z = as.numeric(scale(durasi_soal)),
-      durasi_pembahasan_z = as.numeric(scale(durasi_pembahasan))
+      dplyr::across(
+        dplyr::any_of(c(
+          "durasi_soal",
+          "durasi_pembahasan",
+          "durasi_diagnostic"
+        )),
+        to_seconds
+      )
     )
 }
 
@@ -117,6 +127,40 @@ clean_emotion <- function(data) {
       emosi_pembahasan = dplyr::na_if(
         emosi_pembahasan,
         "-"
+      )
+    )
+}
+
+standardize_analysis_variables <- function(data) {
+  data |>
+    dplyr::mutate(
+      skor_diag_z = as.numeric(
+        scale(skor_diag)
+      ),
+      durasi_diag_z = as.numeric(
+        scale(durasi_diag)
+      ),
+      durasi_soal_z = as.numeric(
+        scale(durasi_soal)
+      ),
+      durasi_pembahasan_z = as.numeric(
+        scale(durasi_pembahasan)
+      )
+    )
+}
+
+attach_diagnostic_predictors <- function(
+  analysis_data,
+  diagnostic_student
+) {
+  analysis_data |>
+    dplyr::left_join(
+      diagnostic_student,
+      by = c(
+        "school",
+        "class",
+        "topic",
+        "nis"
       )
     )
 }
@@ -155,8 +199,8 @@ make_remedial_long <- function(
       emosi_pembahasan
     ) |>
     dplyr::mutate(
-      attempt = "Remedial1",
-      attempt_order = 1L
+      attempt = attempt,
+      attempt_order = attempt_order
     ) |>
     dplyr::relocate(
       attempt,
@@ -166,18 +210,36 @@ make_remedial_long <- function(
 }
 
 ############################################################
-# DIAGNOSTIC -> LONG
+## DIAGNOSTIC -> LONG
 ############################################################
-make_diagnostic_long <- function(diagnostic) {
-  item_cols <- grep("^q[0-9]+$", names(diagnostic), value = TRUE)
+
+make_diagnostic_long <- function(
+  diagnostic,
+  duration_col = "durasi_pengerjaan"
+) {
+  item_cols <-
+    grep(
+      "^q[0-9]+$",
+      names(diagnostic),
+      value = TRUE
+    )
 
   diagnostic |>
+    dplyr::mutate(
+      durasi_diagnostic = .data[[duration_col]]
+    ) |>
+    convert_duration() |>
     tidyr::pivot_longer(
       cols = dplyr::all_of(item_cols),
       names_to = "item",
       values_to = "response"
     ) |>
     dplyr::mutate(
+      skor = as.numeric(na_if(trimws(as.character(skor)), "-")),
+      durasi_diagnostic = as.numeric(na_if(
+        trimws(as.character(durasi_diagnostic)),
+        "-"
+      )),
       item = readr::parse_number(item),
       answer = stringr::str_extract(response, "[A-D]"),
       correct = dplyr::case_when(
@@ -218,22 +280,90 @@ make_diagnostic_long <- function(diagnostic) {
       emosi_soal,
       emosi_pembahasan,
       skor,
+      durasi_diagnostic,
       status_remedial
+    )
+}
+
+make_diagnostic_student <- function(diagnostic_long) {
+  diagnostic_long |>
+    dplyr::group_by(
+      school,
+      class,
+      topic,
+      nis
+    ) |>
+    dplyr::summarise(
+      skor_diag = dplyr::first(
+        skor[!is.na(skor)]
+      ),
+      durasi_diag = dplyr::first(
+        durasi_diagnostic[
+          !is.na(durasi_diagnostic)
+        ]
+      ),
+      n_item_diag = sum(
+        !is.na(correct)
+      ),
+      prop_correct_diag = mean(
+        correct,
+        na.rm = TRUE
+      ),
+      .groups = "drop"
     )
 }
 
 ############################################################
 # BUILD ANALYSIS DATASET
 ############################################################
-make_analysis_dataset <- function(data) {
-  diagnostic_long <- make_diagnostic_long(data$diagnostic)
 
-  remedial_long <- make_remedial_long(data$master)
+make_analysis_dataset <- function(
+  data,
+  diagnostic_duration_col = "durasi_pengerjaan"
+) {
+  # -----------------------------
+  # Diagnostic item-level
+  # -----------------------------
 
-  dplyr::bind_rows(
-    diagnostic_long,
-    remedial_long
-  ) |>
+  diagnostic_long <-
+    make_diagnostic_long(
+      diagnostic = data$diagnostic,
+      duration_col = diagnostic_duration_col
+    )
+
+  # -----------------------------
+  # Diagnostic student-level
+  # -----------------------------
+
+  diagnostic_student <-
+    make_diagnostic_student(
+      diagnostic_long
+    )
+
+  # -----------------------------
+  # Remedial item-level
+  # -----------------------------
+
+  remedial_long <-
+    make_remedial_long(
+      data$master,
+      attempt = "Remedial1",
+      attempt_order = 1L
+    )
+
+  # -----------------------------
+  # Gabungkan
+  # -----------------------------
+
+  analysis_data <-
+    dplyr::bind_rows(
+      diagnostic_long,
+      remedial_long
+    ) |>
+    dplyr::left_join(
+      diagnostic_student,
+      by = c("school", "class", "topic", "nis")
+    ) |>
     dplyr::mutate(
       school = factor(school),
       class = factor(class),
@@ -244,7 +374,7 @@ make_analysis_dataset <- function(data) {
         levels = c(
           "Diagnostic",
           "Remedial1"
-        ),
+        )
       ),
       package = factor(
         package,
@@ -252,16 +382,18 @@ make_analysis_dataset <- function(data) {
       ),
       item = factor(item),
       correct = as.integer(correct),
-      # skor = as.numeric(skor),
       status_remedial = factor(status_remedial)
     ) |>
+    standardize_analysis_variables() |>
     dplyr::arrange(
       school,
       class,
       topic,
       nis,
-      attempt,
+      attempt_order,
       item,
       package
     )
+
+  analysis_data
 }

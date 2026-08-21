@@ -21,6 +21,9 @@ source("R/functions_validate_long.R")
 source("R/functions_hierarchial.R")
 source("R/functions_export.R")
 
+############################################################
+# DATA WRANGLING
+############################################################
 
 data_raw <- import_all()
 
@@ -43,16 +46,6 @@ report <- validate_long_dataset(data_long)
 print_long_validation(report)
 
 export_dataset(data_long, "master_long")
-
-growth_data <-
-  data_long |>
-  prepare_multilevel_data()
-
-remedial_data <-
-  data_long |>
-  dplyr::filter(
-    attempt == "Remedial1"
-  )
 
 ############################################################
 # HIERARCHICAL ANALYSIS
@@ -84,7 +77,7 @@ print(hierarchy)
 
 cat("\nFitting Null Model ...\n")
 
-model_null <- fit_null_model(growth_data)
+model_null <- fit_null_model(analysis_data)
 
 print(summary(model_null))
 
@@ -98,15 +91,9 @@ print(icc)
 
 cat("\nFitting Attempt Model ...\n")
 
-model_attempt <- fit_attempt_model(growth_data)
+model_attempt <- fit_attempt_model(analysis_data)
 
 print(summary(model_attempt))
-
-anova(
-  model_null,
-  model_attempt,
-  test = "Chisq"
-)
 
 ## ------------------------------------------------------------------------
 ## Model 2 : Learning Model
@@ -114,15 +101,9 @@ anova(
 
 cat("\nFitting Learning Model ...\n")
 
-model_learning <- fit_learning_model(growth_data)
+model_learning <- fit_learning_model(analysis_data)
 
 print(summary(model_learning))
-
-anova(
-  model_attempt,
-  model_learning,
-  test = "Chisq"
-)
 
 ## ------------------------------------------------------------------------
 ## Model 3 : Growth Model
@@ -130,15 +111,9 @@ anova(
 
 cat("\nFitting Growth Model ...\n")
 
-model_growth <- fit_growth_model(growth_data)
+model_growth <- fit_growth_model(analysis_data)
 
 print(summary(model_growth))
-
-anova(
-  model_learning,
-  model_growth,
-  test = "Chisq"
-)
 
 ## ------------------------------------------------------------------------
 ## Model 4 : Full Model
@@ -146,15 +121,9 @@ anova(
 
 cat("\nFitting Full Model ...\n")
 
-model_full <- fit_full_model(remedial_data)
+model_full <- fit_full_model(analysis_data)
 
 print(summary(model_full))
-
-# anova(
-#   model_growth,
-#   model_full,
-#   test = "Chisq"
-# )
 
 dir.create("results", showWarnings = FALSE)
 

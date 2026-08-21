@@ -41,37 +41,11 @@ hierarchy_summary <- function(data) {
 }
 
 ############################################################
-# BUILD RANDOM EFFECTS
+# MODEL NULL
 ############################################################
 
-build_random_effects <- function(
-  data,
-  random_slope = FALSE
-) {
-  re <- c()
-
-  # if (nlevels(data$school) > 1) {
-  #   re <- c(re, "(1 | school)")
-  # }
-  #
-  # if (nlevels(data$class) > 1) {
-  #   re <- c(re, "(1 | class)")
-  # }
-
-  if (random_slope) {
-    re <- c(re, "(attempt | nis)")
-  } else {
-    re <- c(re, "(1 | nis)")
-  }
-
-  paste(re, collapse = " + ")
-}
-
 fit_null_model <- function(data) {
-  formula <- paste(
-    "correct ~ 1 +",
-    build_random_effects(data)
-  )
+  formula <- paste("correct ~ 1 + (1 | nis) + (1 | item)")
 
   lme4::glmer(
     formula = as.formula(formula),
@@ -82,11 +56,14 @@ fit_null_model <- function(data) {
     )
   )
 }
+
+############################################################
+# MODEL ATTEMPT
+############################################################
 
 fit_attempt_model <- function(data) {
   formula <- paste(
-    "correct ~ attempt +",
-    build_random_effects(data)
+    "correct ~ skor_diag_z + durasi_diag_z + (1 | nis) + (1 | item)"
   )
 
   lme4::glmer(
@@ -98,30 +75,15 @@ fit_attempt_model <- function(data) {
     )
   )
 }
+
+############################################################
+# MODEL LEARNING
+############################################################
 
 fit_learning_model <- function(data) {
   formula <- paste(
-    "correct ~ attempt + item +",
-    build_random_effects(data)
-  )
-
-  lme4::glmer(
-    formula = as.formula(formula),
-    family = binomial,
-    data = data,
-    control = lme4::glmerControl(
-      optimizer = "bobyqa"
-    )
-  )
-}
-
-fit_growth_model <- function(data) {
-  formula <- paste(
-    "correct ~ attempt + item +",
-    build_random_effects(
-      data,
-      random_slope = TRUE
-    )
+    "correct ~ skor_diag_z + durasi_diag_z + durasi_soal_z +
+    (1 | nis) + (1 | item)"
   )
 
   lme4::glmer(
@@ -136,19 +98,29 @@ fit_growth_model <- function(data) {
 }
 
 ############################################################
-# MODEL 7 : REMEDIAL PROCESS MODEL
+# MODEL GROWTH
 ############################################################
-fit_full_model <- function(data) {
-  data <-
-    prepare_multilevel_data(data)
 
-  formula <- paste(
-    "correct ~",
-    "item +",
-    "package +",
-    "durasi_soal_z +",
-    "(1 | nis)"
+fit_growth_model <- function(data) {
+  formula <- paste("correct ~ attempt + item + (attempt | nis)")
+
+  lme4::glmer(
+    formula = as.formula(formula),
+    family = binomial,
+    data = data,
+    control = lme4::glmerControl(
+      optimizer = "bobyqa",
+      optCtrl = list(maxfun = 2e5)
+    )
   )
+}
+
+############################################################
+# MODEL REMEDIAL PROCESS
+############################################################
+
+fit_full_model <- function(data) {
+  formula <- paste("correct ~ item + package + durasi_soal_z + (1 | nis)")
 
   lme4::glmer(
     formula = as.formula(formula),

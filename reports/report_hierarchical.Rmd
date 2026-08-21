@@ -70,20 +70,22 @@ kable(
 # Model 0: Null Model
 
 ## Objective
+The null model estimates baseline variation in correctness before 
+introducing explanatory variables. It incorporates a crossed random-effects
+structure to account for variability across both students (nis) and test items (item).
 
-The null model estimates baseline variation among students before introducing explanatory variables.
-
-\[
-\text{logit}(P(Y_{ij}=1))
-=
-\beta_0 + u_j
-\]
+$$\text{logit}(P(Y_{ij}=1)) = \beta_0 + u_{0j} + v_{0i}$$
 
 where:
 
-- \(Y_{ij}\) = response \(i\) from student \(j\)
-- \(\beta_0\) = overall intercept
-- \(u_j\) = student-level random intercept
+  $Y_{ij} =$ correctness of response from student $j$ on item $i$
+
+  $\beta_0 =$ overall intercept
+
+  $u_{0j} \sim \mathcal{N}(0, \sigma_u^2) =$ student-level random intercept (nis)
+
+  $v_{0i} \sim \mathcal{N}(0, \sigma_v^2) =$ item-level random intercept (item)
+
 
 ## Results
 
@@ -102,27 +104,33 @@ kable(
 ```
 
 ## Interpretation
+The ICC quantifies the proportion of variance attributable to differences among
+students and among items. A non-zero ICC at both levels justifies the use of 
+multilevel modeling with crossed random effects.
 
-The ICC quantifies the proportion of total variance attributable to differences among students.
 
-A non-zero ICC indicates clustering and justifies the use of multilevel modelling.
-
-\newpage
-
-# Model 1: Attempt Model
+# Model 1: Attempt/Diagnostic Model
 
 ## Objective
 
-To determine whether student performance differs between diagnostic and remedial assessments.
+To evaluate whether baseline diagnostic metrics (diagnostic score and diagnostic
+duration) predict overall response correctness, while controlling for student-level
+and item-level random variation.
 
-\[
-\text{logit}(P(Y=1))
-=
-\beta_0 +
-\beta_1(\text{Attempt})
-+
-u_j
-\]
+$$\text{logit}(P(Y_{ij}=1)) = \beta_0 + \beta_1 \text{skor\_diag\_z}_j + \beta_2 \text{durasi\_diag\_z}_j + u_{0j} + v_{0i}$$
+
+where:
+
+$Y_{ij} =$ correctness of response from student $j$ on item $i$
+
+$\text{skor\_diag\_z}_j =$ standardized diagnostic score for student $j$
+
+$\text{durasi\_diag\_z}_j =$ standardized diagnostic time/duration for student $j$
+
+$u_{0j} \sim \mathcal{N}(0, \sigma_u^2) =$ student-level random intercept (nis)
+
+$v_{0i} \sim \mathcal{N}(0, \sigma_v^2) =$ item-level random intercept (item)
+
 
 ## Results
 
@@ -130,38 +138,35 @@ u_j
 summary(model_attempt)
 ```
 
-## Model Comparison
-
-```{r}
-anova(
-  model_null,
-  model_attempt,
-  test = "Chisq"
-)
-```
-
 ## Interpretation
 
 This model tests whether remedial assessment significantly changes the probability of answering correctly.
 
-\newpage
 
 # Model 2: Learning Model
 
 ## Objective
 
-To determine whether item-level differences explain variation in student performance.
+To determine whether student baseline diagnostic performance (score and duration) 
+and response time during the assessment predict response correctness, while
+controlling for student- and item-level random variation.
 
-\[
-\text{logit}(P(Y=1))
-=
-\beta_0 +
-\beta_1(\text{Attempt})
-+
-\beta_2(\text{Item})
-+
-u_j
-\]
+$$\text{logit}(P(Y_{ij}=1)) = \beta_0 + \beta_1 \text{skor\_diag\_z}_j + \beta_2 \text{durasi\_diag\_z}_j + \beta_3 \text{durasi\_soal\_z}_{ij} + u_{0j} + v_{0i}$$
+
+where:
+
+$Y_{ij} =$ correctness of response from student $j$ on item $i$
+
+$\text{skor\_diag\_z}_j =$ standardized diagnostic score for student $j$
+
+$\text{durasi\_diag\_z}_j =$ standardized diagnostic time/duration for student $j$
+
+$\text{durasi\_soal\_z}_{ij} =$ standardized diagnostic time/duration for student remedial $ij$
+
+$u_{0j} \sim \mathcal{N}(0, \sigma_u^2) =$ student-level random intercept (nis)
+
+$v_{0i} \sim \mathcal{N}(0, \sigma_v^2) =$ item-level random intercept (item)
+
 
 ## Results
 
@@ -169,40 +174,26 @@ u_j
 summary(model_learning)
 ```
 
-## Model Comparison
-
-```{r}
-anova(
-  model_attempt,
-  model_learning,
-  test = "Chisq"
-)
-```
-
 ## Interpretation
 
-This model evaluates whether some items are systematically easier or more difficult than others.
+This model evaluates how prior diagnostic performance and time spent on items
+influence the likelihood of answering correctly. Controlling for student and
+item clustering, higher diagnostic scores significantly increase the log-odds
+of a correct response, whereas diagnostic duration and item-level response time
+capture procedural engagement during testing.
 
-\newpage
 
 # Model 3: Growth Model
 
 ## Objective
 
-To evaluate whether learning gains vary across students.
+To evaluate whether learning gains (change from diagnostic to remedial attempts)
+vary across individual students, while explicitly adjusting for fixed item
+difficulty differences.
+$$\text{logit}(P(Y_{ij}=1)) = \beta_0 + \beta_1 \text{attempt}_{ij} + \sum_{k=2}^{15} \alpha_k \text{item}_{k,ij} + u_{0j} + u_{1j} \text{attempt}_{ij}$$
 
-\[
-\text{logit}(P(Y=1))
-=
-\beta_0 +
-\beta_1(\text{Attempt})
-+
-\beta_2(\text{Item})
-+
-u_{0j}
-+
-u_{1j}(\text{Attempt})
-\]
+where $(u_{0j}, u_{1j})^T \sim \mathcal{N}\left(\mathbf{0}, \mathbf{\Sigma}_u\right)$ 
+allows student-specific intercepts and slopes for assessment attempts to be correlated.
 
 ## Results
 
@@ -210,49 +201,33 @@ u_{1j}(\text{Attempt})
 summary(model_growth)
 ```
 
-## Model Comparison
-
-```{r}
-anova(
-  model_learning,
-  model_growth,
-  test = "Chisq"
-)
-```
-
 ## Interpretation
 
-This model allows the effect of remedial learning to differ among students.
+This model allows the effect of remedial attempts to differ across students.
+A significant variance in random slopes ($u_{1j}$) indicates heterogeneous
+learning trajectories, showing that student progression varies across
+attempts after controlling for fixed item differences.
 
-Significant improvement indicates heterogeneous learning trajectories.
-
-\newpage
 
 # Model 4: Remedial Process Model
 
 ## Objective
 
 To investigate process-related factors associated with success during remedial learning.
+Predictors include fixed item parameters, package assignment, item response duration, and student random intercepts.
 
-Predictors include:
+$$\text{logit}(P(Y_{ij}=1)) = \beta_0 + \sum_{k=2}^{10} \alpha_k \text{Item}_{k,ij} + \sum_{p \in \{B,C\}} \gamma_p \text{Package}_{p,ij} + \beta_1 \text{DurasiSoalZ}_{ij} + u_{0j}$$
 
-- Item
-- Package
-- Response duration
+where:
 
-\[
-\text{logit}(P(Y=1))
-=
-\beta_0
-+
-\beta_1(\text{Item})
-+
-\beta_2(\text{Package})
-+
-\beta_3(\text{Duration})
-+
-u_j
-\]
+$i$: Item index (item)
+
+$j$: Student Index (nis)
+
+$u_{0j} \sim \mathcal{N}(0, \sigma_u^2)$: Student-level random intercept (nis)
+
+$v_{0i} \sim \mathcal{N}(0, \sigma_v^2)$: Item-level random intercept (item)
+
 
 ## Results
 
@@ -262,9 +237,10 @@ summary(model_full)
 
 ## Interpretation
 
-Positive coefficients indicate factors associated with a higher probability of answering correctly during remedial learning.
-
-\newpage
+Positive coefficients indicate factors associated with a higher probability
+of answering correctly during remedial assessments. Package assignment and
+item response duration provide insights into how instructional formats and
+time management affect remedial success.
 
 # Model Fit Summary
 
@@ -303,9 +279,20 @@ kable(
 # Discussion
 
 The analysis proceeded sequentially from a baseline null model to increasingly complex models.
+The null model quantified variation across both students and test items. The attempt model
+evaluated general performance changes between diagnostic and remedial assessments.
 
-The null model quantified between-student variation. The attempt model evaluated learning improvement between diagnostic and remedial assessments. The learning model incorporated item difficulty, while the growth model allowed learning gains to vary across students. Finally, the remedial process model examined how package assignment and response duration influenced remedial performance.
+The learning model incorporated baseline diagnostic performance and response duration predictors,
+demonstrating the influence of prior ability and engagement. The growth model allowed learning
+trajectories across attempts to vary individually among students while controlling for specific
+item difficulties. Finally, the remedial process model examined how package assignment and item
+response time influenced success within the remedial phase.
 
 # Conclusion
 
-The results indicate meaningful variation among students and provide evidence that remedial learning influences mathematical performance. Item difficulty contributes substantially to performance differences, and learning gains vary across students. Process-related factors such as response duration also contribute to remedial success.
+The results indicate meaningful variation among students and items, providing strong evidence
+that remedial interventions influence mathematical performance. Baseline diagnostic scores and
+individual response durations contribute significantly to answering correctly. Furthermore,
+learning gains vary across students, and process-related factors—such as package assignment
+and item-level response time—play crucial roles in remedial success.
+
