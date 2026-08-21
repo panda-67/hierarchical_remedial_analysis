@@ -43,7 +43,6 @@ pivot_analysis_ready <- function(data) {
         topic,
         nis,
         nama_siswa_diag,
-        skor_remed,
         item,
         package
       ),
@@ -165,14 +164,47 @@ attach_diagnostic_predictors <- function(
     )
 }
 
+remove_empty_remedial_records <- function(data) {
+  answer_cols <- grep(
+    "^soal_.*_jawaban$",
+    names(data),
+    value = TRUE
+  )
+
+  data |>
+    dplyr::filter(
+      dplyr::if_any(
+        dplyr::all_of(answer_cols),
+        ~ !is.na(.x) & .x != "-"
+      )
+    )
+}
+
 ############################################################
 # REMEDIAL -> LONG
 ############################################################
+
 make_remedial_long <- function(
   data,
   attempt = "Remedial1",
   attempt_order = 1L
 ) {
+  data <- remove_empty_remedial_records(data)
+  # skor remedial pada level siswa
+  remedial_score <- data |>
+    dplyr::distinct(
+      nis,
+      skor_rem
+    ) |>
+    dplyr::mutate(
+      skor_rem = readr::parse_number(
+        dplyr::na_if(
+          as.character(skor_rem),
+          "-"
+        )
+      )
+    )
+
   data |>
     pivot_remedial_long() |>
     separate_variable() |>
@@ -183,12 +215,17 @@ make_remedial_long <- function(
     dplyr::rename(
       nama_siswa = nama_siswa_diag
     ) |>
+    dplyr::left_join(
+      remedial_score,
+      by = "nis"
+    ) |>
     dplyr::relocate(
       school,
       class,
       topic,
       nis,
       nama_siswa,
+      skor_rem,
       item,
       package,
       answer,
