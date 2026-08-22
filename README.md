@@ -247,6 +247,21 @@ Random effects include
 - Class
 - School (when multiple schools are available)
 
+                    ANALYSIS
+                       │
+          ┌────────────┴────────────┐
+          │                         │
+
+  ITEM-LEVEL GLMM STUDENT-LEVEL
+  │ │
+  correct skor_diag
+  │ skor_rem
+  │ gain
+  ▼ ▼
+  predicted probability paired score plot
+  OR forest plot gain distribution
+  marginal effects
+
 ---
 
 ## Running the Analysis
