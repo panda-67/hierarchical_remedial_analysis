@@ -1,436 +1,619 @@
-get_item_columns <- function(data) {
-  grep(
-    "^soal_",
-    names(data),
-    value = TRUE
+# ============================================================
+# FUNCTIONS LONG
+# Bilangan Bulat Remedial Learning Analysis
+# ============================================================
+
+# ------------------------------------------------------------
+# 1. PARSE DURATION
+# ------------------------------------------------------------
+
+parse_duration_seconds <- function(x) {
+  x <- stringr::str_trim(as.character(x))
+
+  result <- rep(NA_real_, length(x))
+
+  valid <- !is.na(x) &
+    x != "" &
+    x != "-"
+
+  if (!any(valid)) {
+    return(result)
+  }
+
+  values <- x[valid]
+
+  parts <- stringr::str_split(
+    values,
+    ":",
+    simplify = TRUE
   )
-}
 
-pivot_remedial_long <- function(master) {
-  item_cols <- get_item_columns(master)
+  n_parts <- ncol(parts)
 
-  master |>
-    tidyr::pivot_longer(
-      cols = dplyr::all_of(item_cols),
-      names_to = "variable",
-      values_to = "value"
+  parsed <- rep(NA_real_, length(values))
+
+  if (n_parts == 2L) {
+    minutes <- suppressWarnings(
+      as.numeric(parts[, 1])
     )
-}
 
-separate_variable <- function(data) {
-  data |>
-    tidyr::extract(
-      variable,
-      into = c(
-        "item",
-        "package",
-        "measure"
-      ),
-      regex = "^soal_(\\d+)_paket_([abc])_(.*)$"
-    ) |>
-    dplyr::mutate(
-      item = as.integer(item),
-      package = toupper(package)
+    seconds <- suppressWarnings(
+      as.numeric(parts[, 2])
     )
-}
 
-pivot_analysis_ready <- function(data) {
-  data |>
-    tidyr::pivot_wider(
-      id_cols = c(
-        school,
-        class,
-        topic,
-        nis,
-        nama_siswa_diag,
-        item,
-        package
-      ),
-      names_from = measure,
-      values_from = value,
-      values_fn = dplyr::first
+    valid_format <- !is.na(minutes) &
+      !is.na(seconds) &
+      minutes >= 0 &
+      seconds >= 0 &
+      seconds < 60
+
+    parsed[valid_format] <-
+      minutes[valid_format] * 60 + seconds[valid_format]
+  } else if (n_parts == 3L) {
+    hours <- suppressWarnings(
+      as.numeric(parts[, 1])
     )
-}
 
-parse_answer <- function(data) {
-  data |>
-    dplyr::mutate(
-      answer = stringr::str_extract(
-        jawaban,
-        "^[A-D]"
-      ),
-      correct = dplyr::case_when(
-        stringr::str_detect(
-          jawaban,
-          "✓|Benar"
-        ) ~ 1L,
-        stringr::str_detect(
-          jawaban,
-          "✗|Salah"
-        ) ~ 0L,
-        TRUE ~ NA_integer_
-      )
-    ) |>
-    dplyr::select(
-      -jawaban
+    minutes <- suppressWarnings(
+      as.numeric(parts[, 2])
     )
+
+    seconds <- suppressWarnings(
+      as.numeric(parts[, 3])
+    )
+
+    valid_format <- !is.na(hours) &
+      !is.na(minutes) &
+      !is.na(seconds) &
+      hours >= 0 &
+      minutes >= 0 &
+      minutes < 60 &
+      seconds >= 0 &
+      seconds < 60
+
+    parsed[valid_format] <-
+      hours[valid_format] *
+      3600 +
+      minutes[valid_format] * 60 +
+      seconds[valid_format]
+  }
+
+  result[valid] <- parsed
+
+  result
 }
 
-convert_duration <- function(data) {
-  to_seconds <- function(x) {
-    x <- as.character(x)
 
-    vapply(
-      x,
-      function(z) {
-        if (
-          is.na(z) ||
-            z == "-" ||
-            z == ""
-        ) {
-          return(NA_real_)
-        }
+# ------------------------------------------------------------
+# 2. BUILD DIAGNOSTIC LONG
+# ------------------------------------------------------------
 
-        parts <- strsplit(z, ":", fixed = TRUE)[[1]]
+build_diagnostic_long <- function(
+  diagnostic_data,
+  diagnostic_eligibility
+) {
+  item_columns <- names(diagnostic_data)[
+    stringr::str_detect(
+      names(diagnostic_data),
+      "^q[0-9]+$"
+    )
+  ]
 
-        if (length(parts) != 2) {
-          return(NA_real_)
-        }
-
-        as.numeric(parts[1]) * 60 + as.numeric(parts[2])
-      },
-      numeric(1)
+  if (length(item_columns) != 15L) {
+    stop(
+      "Diagnostic must contain exactly 15 item columns.",
+      call. = FALSE
     )
   }
 
-  data |>
-    dplyr::mutate(
-      dplyr::across(
-        dplyr::any_of(c(
-          "durasi_soal",
-          "durasi_pembahasan",
-          "durasi_diagnostic"
-        )),
-        to_seconds
-      )
-    )
-}
-
-clean_emotion <- function(data) {
-  data |>
-    dplyr::mutate(
-      emosi_soal = dplyr::na_if(
-        emosi_soal,
-        "-"
-      ),
-      emosi_pembahasan = dplyr::na_if(
-        emosi_pembahasan,
-        "-"
-      )
-    )
-}
-
-standardize_analysis_variables <- function(data) {
-  data |>
-    dplyr::mutate(
-      skor_diag_z = as.numeric(
-        scale(skor_diag)
-      ),
-      durasi_diag_z = as.numeric(
-        scale(durasi_diag)
-      ),
-      durasi_soal_z = as.numeric(
-        scale(durasi_soal)
-      ),
-      durasi_pembahasan_z = as.numeric(
-        scale(durasi_pembahasan)
-      )
-    )
-}
-
-attach_diagnostic_predictors <- function(
-  analysis_data,
-  diagnostic_student
-) {
-  analysis_data |>
-    dplyr::left_join(
-      diagnostic_student,
-      by = c(
-        "school",
-        "class",
-        "topic",
-        "nis"
-      )
-    )
-}
-
-remove_empty_remedial_records <- function(data) {
-  answer_cols <- grep(
-    "^soal_.*_jawaban$",
-    names(data),
-    value = TRUE
-  )
-
-  data |>
-    dplyr::filter(
-      dplyr::if_any(
-        dplyr::all_of(answer_cols),
-        ~ !is.na(.x) & .x != "-"
-      )
-    )
-}
-
-############################################################
-# REMEDIAL -> LONG
-############################################################
-
-make_remedial_long <- function(
-  data,
-  attempt = "Remedial1",
-  attempt_order = 1L
-) {
-  data <- remove_empty_remedial_records(data)
-  # skor remedial pada level siswa
-  remedial_score <- data |>
-    dplyr::distinct(
-      nis,
-      skor_rem
-    ) |>
-    dplyr::mutate(
-      skor_rem = readr::parse_number(
-        dplyr::na_if(
-          as.character(skor_rem),
-          "-"
-        )
-      )
-    )
-
-  data |>
-    pivot_remedial_long() |>
-    separate_variable() |>
-    pivot_analysis_ready() |>
-    parse_answer() |>
-    convert_duration() |>
-    clean_emotion() |>
-    dplyr::rename(
-      nama_siswa = nama_siswa_diag
-    ) |>
-    dplyr::left_join(
-      remedial_score,
-      by = "nis"
-    ) |>
-    dplyr::relocate(
+  diagnostic_long <- diagnostic_data |>
+    dplyr::select(
+      student_id,
+      source_type,
+      source_name,
       school,
-      class,
+      analysis_group,
       topic,
-      nis,
-      nama_siswa,
-      skor_rem,
-      item,
-      package,
-      answer,
-      correct,
-      durasi_soal,
-      durasi_pembahasan,
-      emosi_soal,
-      emosi_pembahasan
+      source_file,
+      source_relative_path,
+      dplyr::all_of(item_columns)
     ) |>
-    dplyr::mutate(
-      attempt = attempt,
-      attempt_order = attempt_order
-    ) |>
-    dplyr::relocate(
-      attempt,
-      attempt_order,
-      .after = nama_siswa
-    )
-}
-
-############################################################
-## DIAGNOSTIC -> LONG
-############################################################
-
-make_diagnostic_long <- function(
-  diagnostic,
-  duration_col = "durasi_pengerjaan"
-) {
-  item_cols <-
-    grep(
-      "^q[0-9]+$",
-      names(diagnostic),
-      value = TRUE
-    )
-
-  diagnostic |>
-    dplyr::mutate(
-      durasi_diagnostic = .data[[duration_col]]
-    ) |>
-    convert_duration() |>
     tidyr::pivot_longer(
-      cols = dplyr::all_of(item_cols),
+      cols = dplyr::all_of(item_columns),
       names_to = "item",
       values_to = "response"
     ) |>
     dplyr::mutate(
-      skor = as.numeric(na_if(trimws(as.character(skor)), "-")),
-      durasi_diagnostic = as.numeric(na_if(
-        trimws(as.character(durasi_diagnostic)),
-        "-"
-      )),
-      item = readr::parse_number(item),
-      answer = stringr::str_extract(response, "[A-D]"),
+      item = stringr::str_remove(item, "^q"),
+      item = as.integer(item),
+      response = stringr::str_trim(
+        as.character(response)
+      ),
+      answer_option = stringr::str_extract(
+        response,
+        "^[A-D]"
+      ),
+      response_status = dplyr::case_when(
+        is.na(response) ~ "Missing",
+        response == "-" ~ "Unanswered",
+        stringr::str_detect(
+          response,
+          stringr::regex("\\(BENAR\\)", ignore_case = TRUE)
+        ) ~ "Correct",
+        stringr::str_detect(
+          response,
+          stringr::regex("\\(SALAH\\)", ignore_case = TRUE)
+        ) ~ "Incorrect",
+        TRUE ~ "Unrecognized"
+      ),
       correct = dplyr::case_when(
-        stringr::str_detect(response, "✓") ~ 1L,
-        stringr::str_detect(response, "✗") ~ 0L,
-        stringr::str_detect(
-          stringr::str_to_lower(response),
-          "benar"
-        ) ~ 1L,
-        stringr::str_detect(
-          stringr::str_to_lower(response),
-          "salah"
-        ) ~ 0L,
+        response_status == "Correct" ~ 1L,
+        response_status == "Incorrect" ~ 0L,
         TRUE ~ NA_integer_
-      ),
-      package = NA_character_,
-      attempt = "Diagnostic",
-      attempt_order = 0L,
-      durasi_soal = NA_real_,
-      durasi_pembahasan = NA_real_,
-      emosi_soal = NA_character_,
-      emosi_pembahasan = NA_character_
-    ) |>
-    dplyr::select(
-      school,
-      class,
-      topic,
-      nis,
-      nama_siswa,
-      attempt,
-      attempt_order,
-      item,
-      package,
-      answer,
-      correct,
-      durasi_soal,
-      durasi_pembahasan,
-      emosi_soal,
-      emosi_pembahasan,
-      skor,
-      durasi_diagnostic,
-      status_remedial
-    )
-}
-
-make_diagnostic_student <- function(diagnostic_long) {
-  diagnostic_long |>
-    dplyr::group_by(
-      school,
-      class,
-      topic,
-      nis
-    ) |>
-    dplyr::summarise(
-      skor_diag = dplyr::first(
-        skor[!is.na(skor)]
-      ),
-      durasi_diag = dplyr::first(
-        durasi_diagnostic[
-          !is.na(durasi_diagnostic)
-        ]
-      ),
-      n_item_diag = sum(
-        !is.na(correct)
-      ),
-      prop_correct_diag = mean(
-        correct,
-        na.rm = TRUE
-      ),
-      .groups = "drop"
-    )
-}
-
-############################################################
-# BUILD ANALYSIS DATASET
-############################################################
-
-make_analysis_dataset <- function(
-  data,
-  diagnostic_duration_col = "durasi_pengerjaan"
-) {
-  # -----------------------------
-  # Diagnostic item-level
-  # -----------------------------
-
-  diagnostic_long <-
-    make_diagnostic_long(
-      diagnostic = data$diagnostic,
-      duration_col = diagnostic_duration_col
-    )
-
-  # -----------------------------
-  # Diagnostic student-level
-  # -----------------------------
-
-  diagnostic_student <-
-    make_diagnostic_student(
-      diagnostic_long
-    )
-
-  # -----------------------------
-  # Remedial item-level
-  # -----------------------------
-
-  remedial_long <-
-    make_remedial_long(
-      data$master,
-      attempt = "Remedial1",
-      attempt_order = 1L
-    )
-
-  # -----------------------------
-  # Gabungkan
-  # -----------------------------
-
-  analysis_data <-
-    dplyr::bind_rows(
-      diagnostic_long,
-      remedial_long
+      )
     ) |>
     dplyr::left_join(
-      diagnostic_student,
-      by = c("school", "class", "topic", "nis")
+      diagnostic_eligibility |>
+        dplyr::select(
+          student_id,
+          diagnostic_score,
+          diagnostic_pass,
+          remedial_eligible
+        ),
+      by = "student_id"
+    )
+
+  if (
+    anyDuplicated(
+      diagnostic_long[c("student_id", "item")]
+    )
+  ) {
+    stop(
+      "Duplicate student-item keys in Diagnostic long data.",
+      call. = FALSE
+    )
+  }
+
+  diagnostic_long
+}
+
+
+# ------------------------------------------------------------
+# 3. BUILD REMEDIAL AUXILIARY LONG
+# ------------------------------------------------------------
+
+build_remedial_auxiliary_long <- function(remedial_data) {
+  measure_columns <- names(remedial_data)[
+    stringr::str_detect(
+      names(remedial_data),
+      "^soal_[0-9]+_paket_[abc]_"
+    )
+  ]
+
+  auxiliary_long <- remedial_data |>
+    dplyr::select(
+      student_id,
+      dplyr::all_of(measure_columns)
+    ) |>
+    tidyr::pivot_longer(
+      cols = -student_id,
+      names_to = "variable",
+      values_to = "value"
+    ) |>
+    tidyr::extract(
+      variable,
+      into = c("item", "package", "measure"),
+      regex = "^soal_([0-9]+)_paket_([abc])_(.+)$",
+      remove = TRUE
     ) |>
     dplyr::mutate(
-      school = factor(school),
-      class = factor(class),
-      topic = factor(topic),
-      nis = factor(nis),
-      attempt = factor(
-        attempt,
-        levels = c(
-          "Diagnostic",
-          "Remedial1"
-        )
+      student_id = as.character(student_id),
+      item = as.character(item),
+      package = tolower(package),
+      value = as.character(value)
+    ) |>
+    dplyr::filter(
+      !is.na(item),
+      !is.na(package),
+      measure != "jawaban"
+    ) |>
+    tidyr::pivot_wider(
+      names_from = measure,
+      values_from = value
+    )
+
+  expected_auxiliary_columns <- c(
+    "durasi_soal",
+    "durasi_pembahasan",
+    "emosi_soal",
+    "emosi_pembahasan"
+  )
+
+  for (column in expected_auxiliary_columns) {
+    if (!column %in% names(auxiliary_long)) {
+      auxiliary_long[[column]] <- NA_character_
+    }
+  }
+
+  auxiliary_long <- auxiliary_long |>
+    dplyr::rename(
+      duration_item = durasi_soal,
+      duration_explanation = durasi_pembahasan,
+      emotion_item = emosi_soal,
+      emotion_explanation = emosi_pembahasan
+    ) |>
+    dplyr::mutate(
+      duration_item_seconds = parse_duration_seconds(
+        duration_item
       ),
+      duration_explanation_seconds = parse_duration_seconds(
+        duration_explanation
+      )
+    )
+
+  if (
+    anyDuplicated(
+      auxiliary_long[
+        c("student_id", "item", "package")
+      ]
+    )
+  ) {
+    stop(
+      "Duplicate student-item-package keys in auxiliary data.",
+      call. = FALSE
+    )
+  }
+
+  auxiliary_long
+}
+
+
+# ------------------------------------------------------------
+# 4. BUILD REMEDIAL LONG
+# ------------------------------------------------------------
+
+build_remedial_long <- function(
+  remedial_data,
+  normalized_remedial,
+  diagnostic_eligibility,
+  diagnostic_data
+) {
+  auxiliary_long <- build_remedial_auxiliary_long(
+    remedial_data
+  )
+
+  normalized_long <- normalized_remedial |>
+    dplyr::mutate(
+      student_id = as.character(student_id),
+      item = stringr::str_remove(
+        as.character(item),
+        "^soal_"
+      ),
+      package = tolower(as.character(package))
+    )
+
+  if (
+    anyDuplicated(
+      normalized_long[
+        c("student_id", "item", "package")
+      ]
+    )
+  ) {
+    stop(
+      "Duplicate student-item-package keys in normalized audit.",
+      call. = FALSE
+    )
+  }
+
+  remedial_long <- normalized_long |>
+    dplyr::left_join(
+      auxiliary_long,
+      by = c(
+        "student_id",
+        "item",
+        "package"
+      )
+    ) |>
+    dplyr::left_join(
+      diagnostic_eligibility |>
+        dplyr::select(
+          student_id,
+          diagnostic_score,
+          diagnostic_pass,
+          remedial_eligible
+        ),
+      by = "student_id"
+    )
+
+  diagnostic_duration <- diagnostic_data |>
+    dplyr::transmute(
+      student_id,
+      duration_diagnostic_raw = durasi_pengerjaan,
+      duration_diagnostic_seconds = parse_duration_seconds(
+        durasi_pengerjaan
+      )
+    )
+
+  remedial_long <- remedial_long |>
+    dplyr::left_join(
+      diagnostic_duration,
+      by = "student_id"
+    ) |>
+    dplyr::mutate(
+      correct = correctness_analysis,
+      item = as.integer(item),
       package = factor(
         package,
-        levels = c("A", "B", "C")
-      ),
-      item = factor(item),
-      correct = as.integer(correct),
-      status_remedial = factor(status_remedial)
+        levels = c("a", "b", "c"),
+        labels = c("A", "B", "C")
+      )
     ) |>
-    standardize_analysis_variables() |>
     dplyr::arrange(
-      school,
-      class,
-      topic,
-      nis,
-      attempt_order,
+      student_id,
       item,
       package
     )
 
-  analysis_data
+  if (nrow(remedial_long) != 14040L) {
+    stop(
+      "Remedial long data must contain 14,040 rows.",
+      call. = FALSE
+    )
+  }
+
+  if (anyNA(remedial_long$duration_item)) {
+    stop(
+      "Some remedial duration keys failed to match.",
+      call. = FALSE
+    )
+  }
+
+  if (
+    anyDuplicated(
+      remedial_long[
+        c("student_id", "item", "package")
+      ]
+    )
+  ) {
+    stop(
+      "Duplicate student-item-package keys in Remedial long data.",
+      call. = FALSE
+    )
+  }
+
+  remedial_long
+}
+
+
+# ------------------------------------------------------------
+# 5. BUILD STUDENT PAIRED DATA FOR RQ1
+# ------------------------------------------------------------
+
+build_student_paired <- function(
+  diagnostic_eligibility,
+  package_score_wide,
+  progression,
+  normalized_remedial,
+  diagnostic_data
+) {
+  # Identify actual, non-excluded responses
+  # A response is actual when Correct or Incorrect.
+  # Adaptive-excluded responses cannot determine terminal package.
+
+  terminal_package <- normalized_remedial |>
+    dplyr::mutate(
+      item = stringr::str_remove(
+        as.character(item),
+        "^soal_"
+      ),
+      package = tolower(as.character(package))
+    ) |>
+    dplyr::filter(
+      response_status %in%
+        c(
+          "Correct",
+          "Incorrect"
+        ),
+      !adaptive_exclusion
+    ) |>
+    dplyr::distinct(
+      student_id,
+      package
+    ) |>
+    dplyr::mutate(
+      package_rank = match(
+        package,
+        c("a", "b", "c")
+      )
+    ) |>
+    dplyr::group_by(student_id) |>
+    dplyr::slice_max(
+      order_by = package_rank,
+      n = 1,
+      with_ties = FALSE
+    ) |>
+    dplyr::ungroup() |>
+    dplyr::transmute(
+      student_id,
+      terminal_package = toupper(package)
+    )
+
+  paired_data <- diagnostic_eligibility |>
+    dplyr::left_join(
+      package_score_wide,
+      by = "student_id"
+    ) |>
+    dplyr::left_join(
+      progression |>
+        dplyr::select(
+          student_id,
+          progression_valid,
+          progression_issue,
+          package_data_issue,
+          participation_status
+        ),
+      by = "student_id"
+    ) |>
+    dplyr::left_join(
+      terminal_package,
+      by = "student_id"
+    ) |>
+    dplyr::mutate(
+      score_remedial_terminal = dplyr::case_when(
+        package_data_issue %in% TRUE ~ NA_real_,
+        terminal_package == "A" ~ package_score_a,
+        terminal_package == "B" ~ package_score_b,
+        terminal_package == "C" ~ package_score_c,
+        TRUE ~ NA_real_
+      ),
+      n_correct_terminal = dplyr::case_when(
+        terminal_package == "A" ~ n_correct_a,
+        terminal_package == "B" ~ n_correct_b,
+        terminal_package == "C" ~ n_correct_c,
+        TRUE ~ NA_integer_
+      ),
+      n_answered_terminal = dplyr::case_when(
+        terminal_package == "A" ~ n_answered_a,
+        terminal_package == "B" ~ n_answered_b,
+        terminal_package == "C" ~ n_answered_c,
+        TRUE ~ NA_integer_
+      ),
+      n_unanswered_terminal = dplyr::case_when(
+        terminal_package == "A" ~ n_unanswered_a,
+        terminal_package == "B" ~ n_unanswered_b,
+        terminal_package == "C" ~ n_unanswered_c,
+        TRUE ~ NA_integer_
+      ),
+      score_is_provisional_terminal = dplyr::case_when(
+        terminal_package == "A" ~ score_is_provisional_a,
+        terminal_package == "B" ~ score_is_provisional_b,
+        terminal_package == "C" ~ score_is_provisional_c,
+        TRUE ~ NA
+      ),
+      score_change = score_remedial_terminal -
+        diagnostic_score,
+      pair_included = !is.na(diagnostic_score) &
+        !is.na(score_remedial_terminal),
+      pair_exclusion_reason = dplyr::case_when(
+        is.na(diagnostic_score) &
+          is.na(score_remedial_terminal) ~
+          "Missing Diagnostic and Remedial score",
+        is.na(diagnostic_score) ~
+          "Missing Diagnostic score",
+        is.na(score_remedial_terminal) ~
+          "No valid terminal Remedial package score",
+        TRUE ~ NA_character_
+      )
+    )
+
+  diagnostic_duration <- diagnostic_data |>
+    dplyr::transmute(
+      student_id,
+      duration_diagnostic_raw = durasi_pengerjaan,
+      duration_diagnostic_seconds = parse_duration_seconds(
+        durasi_pengerjaan
+      )
+    )
+
+  paired_data <- paired_data |>
+    dplyr::left_join(
+      diagnostic_duration,
+      by = "student_id"
+    ) |>
+    dplyr::arrange(student_id)
+
+  if (nrow(paired_data) != 468L) {
+    stop(
+      "Student paired data must contain 468 students.",
+      call. = FALSE
+    )
+  }
+
+  if (anyDuplicated(paired_data$student_id)) {
+    stop(
+      "Duplicate student IDs in paired data.",
+      call. = FALSE
+    )
+  }
+
+  paired_data
+}
+
+
+# ------------------------------------------------------------
+# 6. VALIDATE LONG DATASETS
+# ------------------------------------------------------------
+
+validate_long_datasets <- function(
+  diagnostic_long,
+  remedial_long,
+  student_paired
+) {
+  diagnostic_duplicate_keys <- diagnostic_long |>
+    dplyr::count(
+      student_id,
+      item
+    ) |>
+    dplyr::filter(n > 1)
+
+  remedial_duplicate_keys <- remedial_long |>
+    dplyr::count(
+      student_id,
+      item,
+      package
+    ) |>
+    dplyr::filter(n > 1)
+
+  validation <- tibble::tibble(
+    dataset = c(
+      "Diagnostic long",
+      "Remedial long",
+      "Student paired"
+    ),
+    n_rows = c(
+      nrow(diagnostic_long),
+      nrow(remedial_long),
+      nrow(student_paired)
+    ),
+    n_students = c(
+      dplyr::n_distinct(diagnostic_long$student_id),
+      dplyr::n_distinct(remedial_long$student_id),
+      dplyr::n_distinct(student_paired$student_id)
+    ),
+    duplicate_keys = c(
+      nrow(diagnostic_duplicate_keys),
+      nrow(remedial_duplicate_keys),
+      sum(duplicated(student_paired$student_id))
+    )
+  )
+
+  if (nrow(diagnostic_long) != 7020L) {
+    stop(
+      "Diagnostic long data must contain 7,020 rows.",
+      call. = FALSE
+    )
+  }
+
+  if (nrow(remedial_long) != 14040L) {
+    stop(
+      "Remedial long data must contain 14,040 rows.",
+      call. = FALSE
+    )
+  }
+
+  if (nrow(student_paired) != 468L) {
+    stop(
+      "Student paired data must contain 468 rows.",
+      call. = FALSE
+    )
+  }
+
+  if (any(validation$duplicate_keys > 0)) {
+    stop(
+      "Duplicate keys detected in long datasets.",
+      call. = FALSE
+    )
+  }
+
+  validation
 }
