@@ -413,3 +413,160 @@ prepare_analysis_datasets <- function(
     attrition_log = attrition_log
   )
 }
+
+
+############################################################
+# FUNCTIONS: ANALYSIS DATASET VALIDATION
+############################################################
+
+# VALIDATE EXPORTED DATASET -------------------------------
+
+validate_exported_dataset <- function(
+  source,
+  rds_path,
+  csv_path,
+  dataset_name
+) {
+  # Validate source
+  if (!is.data.frame(source)) {
+    stop(
+      dataset_name,
+      ": Source must be a data frame.",
+      call. = FALSE
+    )
+  }
+
+  # Validate file existence
+  if (!file.exists(rds_path)) {
+    stop(
+      dataset_name,
+      ": RDS file does not exist: ",
+      rds_path,
+      call. = FALSE
+    )
+  }
+
+  if (!file.exists(csv_path)) {
+    stop(
+      dataset_name,
+      ": CSV file does not exist: ",
+      csv_path,
+      call. = FALSE
+    )
+  }
+
+  # Read exported files
+  rds_data <- readRDS(rds_path)
+
+  csv_data <- readr::read_csv(
+    csv_path,
+    show_col_types = FALSE
+  )
+
+  # Validate RDS content
+  if (!identical(source, rds_data)) {
+    stop(
+      dataset_name,
+      ": RDS content differs from source object.",
+      call. = FALSE
+    )
+  }
+
+  # Validate CSV dimensions
+  if (
+    nrow(source) != nrow(csv_data) ||
+      ncol(source) != ncol(csv_data)
+  ) {
+    stop(
+      dataset_name,
+      ": CSV dimensions differ from source object.",
+      call. = FALSE
+    )
+  }
+
+  # Validate CSV column names and order
+  if (!identical(names(source), names(csv_data))) {
+    stop(
+      dataset_name,
+      ": CSV column names or order differ from source.",
+      call. = FALSE
+    )
+  }
+
+  data.frame(
+    dataset = dataset_name,
+    observations = nrow(source),
+    variables = ncol(source),
+    rds_valid = TRUE,
+    csv_valid = TRUE,
+    stringsAsFactors = FALSE
+  )
+}
+
+
+# VALIDATE ALL ANALYSIS EXPORTS ---------------------------
+
+validate_analysis_exports <- function(
+  rq1_dataset,
+  rq2_dataset,
+  analysis_attrition_log,
+  rq1_export_paths,
+  rq2_export_paths,
+  attrition_export_paths
+) {
+  expected_exports <- list(
+    rq1 = list(
+      source = rq1_dataset,
+      paths = rq1_export_paths
+    ),
+    rq2 = list(
+      source = rq2_dataset,
+      paths = rq2_export_paths
+    ),
+    attrition = list(
+      source = analysis_attrition_log,
+      paths = attrition_export_paths
+    )
+  )
+
+  validation_results <- dplyr::bind_rows(
+    lapply(
+      names(expected_exports),
+      function(dataset_name) {
+        current <- expected_exports[[dataset_name]]
+
+        validate_exported_dataset(
+          source = current$source,
+          rds_path = current$paths$rds,
+          csv_path = current$paths$csv,
+          dataset_name = dataset_name
+        )
+      }
+    )
+  )
+
+  expected_rows <- c(
+    rq1 = 308L,
+    rq2 = 5299L,
+    attrition = 17L
+  )
+
+  observed_rows <- stats::setNames(
+    validation_results$observations,
+    validation_results$dataset
+  )
+
+  if (
+    !identical(
+      as.integer(observed_rows[names(expected_rows)]),
+      unname(expected_rows)
+    )
+  ) {
+    stop(
+      "Analysis dataset observation counts do not match expectations.",
+      call. = FALSE
+    )
+  }
+
+  validation_results
+}

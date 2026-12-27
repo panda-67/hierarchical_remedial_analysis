@@ -63,6 +63,7 @@ FUNCTION_MODULES <- c(
   "R/functions_audit.R",
   "R/functions_long.R",
   "R/functions_export.R",
+  "R/functions_statistics.R",
   "R/analysis/functions_data_pipeline.R",
   "R/analysis/functions_analysis_preparation.R"
 )
@@ -95,7 +96,7 @@ inventory_result <- run_inventory_stage()
 
 inventory <- inventory_result$inventory
 inventory_validation <- inventory_result$validation
-
+inventory_summary <- inventory_result$summary
 
 # ==========================================================
 # 5. DATA IMPORT & INITIAL VALIDATION
@@ -133,6 +134,7 @@ remedial_data <- identity_result$remedial
 imported_data <- identity_result$imported_data
 
 student_matching <- identity_result$matching
+student_identity_cases <- identity_result$identity_cases
 excluded_students <- identity_result$excluded
 student_id_registry <- identity_result$registry
 
@@ -205,8 +207,185 @@ rq1_dataset <- analysis_data$rq1_dataset
 rq2_dataset <- analysis_data$rq2_dataset
 analysis_attrition_log <- analysis_data$attrition_log
 
+# RQ1 dataset
+rq1_export_paths <- export_dataset(
+  data = rq1_dataset,
+  name = "rq1_analysis_dataset",
+  folder = DIR_PROCESSED
+)
+
+# RQ2 dataset
+rq2_export_paths <- export_dataset(
+  data = rq2_dataset,
+  name = "rq2_model_dataset",
+  folder = DIR_PROCESSED
+)
+
+# Analysis attrition log
+attrition_export_paths <- export_dataset(
+  data = analysis_attrition_log,
+  name = "analysis_attrition_log",
+  folder = DIR_DIAGNOSTICS
+)
+
+# Display exported files
+
+cat("\nExported analysis datasets:\n")
+
+cat("  RQ1 RDS: ", rq1_export_paths$rds, "\n", sep = "")
+cat("  RQ1 CSV: ", rq1_export_paths$csv, "\n", sep = "")
+
+cat("  RQ2 RDS: ", rq2_export_paths$rds, "\n", sep = "")
+cat("  RQ2 CSV: ", rq2_export_paths$csv, "\n", sep = "")
+
+cat("  Attrition RDS: ", attrition_export_paths$rds, "\n", sep = "")
+cat("  Attrition CSV: ", attrition_export_paths$csv, "\n", sep = "")
+
+cat("\nAnalysis dataset export completed.\n")
+
+# Validate exported RQ dataset
+
+export_validation <- validate_analysis_exports(
+  rq1_dataset = rq1_dataset,
+  rq2_dataset = rq2_dataset,
+  analysis_attrition_log = analysis_attrition_log,
+  rq1_export_paths = rq1_export_paths,
+  rq2_export_paths = rq2_export_paths,
+  attrition_export_paths = attrition_export_paths
+)
+
+cat("\nExport validation summary:\n")
+print(export_validation)
+
+cat("\nAll exported datasets passed validation.\n")
+
+############################################################
+# STAGE 11 : DESCRIPTIVE STATISTICS
+############################################################
+
+cat("\n")
+cat("=====================================================\n")
+cat("             DESCRIPTIVE STATISTICS\n")
+cat("=====================================================\n")
+
+# 1. Dataset dimensions across the pipeline ----------------
+
+dataset_dimensions <- tibble::tibble(
+  dataset = c(
+    "Diagnostic imported",
+    "Remedial imported",
+    "Diagnostic cleaned",
+    "Remedial cleaned",
+    "Master data",
+    "Diagnostic long",
+    "Remedial long",
+    "Student paired",
+    "RQ1",
+    "RQ2"
+  ),
+  n_rows = c(
+    nrow(import_result$diagnostic),
+    nrow(import_result$remedial),
+    nrow(diagnostic_data),
+    nrow(remedial_data),
+    nrow(master_data),
+    nrow(diagnostic_long),
+    nrow(remedial_long),
+    nrow(student_paired),
+    nrow(rq1_dataset),
+    nrow(rq2_dataset)
+  )
+)
+
+cat("\nDataset dimensions:\n")
+print(dataset_dimensions, n = Inf)
+
+
+# 2. Build descriptive results -------------------------------
+
+descriptive_results <- build_descriptive_results(
+  inventory = inventory,
+  inventory_summary = inventory_summary,
+  inventory_validation = inventory_validation,
+
+  diagnostic_data = diagnostic_data,
+  remedial_data = remedial_data,
+  import_validation = import_validation,
+
+  student_matching = student_matching,
+  student_identity_cases = student_identity_cases,
+  excluded_students = excluded_students,
+  student_id_registry = student_id_registry,
+
+  adaptive_audit = adaptive_audit,
+
+  master_data = master_data,
+  diagnostic_long = diagnostic_long,
+  remedial_long = remedial_long,
+  student_paired = student_paired,
+
+  dataset_dimensions = dataset_dimensions,
+  merge_report = merge_report,
+  long_validation = long_validation,
+
+  rq1_dataset = rq1_dataset,
+  rq2_dataset = rq2_dataset,
+  analysis_attrition_log = analysis_attrition_log
+)
+
+
+# 3. Save descriptive results --------------------------------
+
+descriptive_results_path <- file.path(
+  DIR_TABLES_DESCRIPTIVE,
+  "descriptive_results.rds"
+)
+
+export_rds(
+  descriptive_results,
+  descriptive_results_path
+)
+
+
+# 4. Validate output -----------------------------------------
+
+if (!file.exists(descriptive_results_path)) {
+  stop(
+    "Descriptive results file was not created.",
+    call. = FALSE
+  )
+}
+
+saved_descriptive_results <- readRDS(
+  descriptive_results_path
+)
+
+if (
+  !identical(
+    names(saved_descriptive_results),
+    names(descriptive_results)
+  )
+) {
+  stop(
+    "Saved descriptive results structure does not match the original object.",
+    call. = FALSE
+  )
+}
+
+
+# 5. Completion report ---------------------------------------
+
+cat("\nDescriptive results saved successfully:\n")
+cat(descriptive_results_path, "\n")
+
+cat("\nAvailable sections:\n")
+print(names(descriptive_results))
+
+cat("\nDESCRIPTIVE STATISTICS COMPLETED\n")
+cat("\n")
+
 # ==========================================================
-# 11. PIPELINE SUMMARY
+# 12. PIPELINE SUMMARY
 # ==========================================================
 
 cat("\n")

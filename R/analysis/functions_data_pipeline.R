@@ -8,16 +8,21 @@ run_inventory_stage <- function() {
   inventory <- build_file_inventory()
 
   save_file_inventory(inventory)
-  summarize_file_inventory(inventory)
 
-  inventory_check <- check_inventory_completeness(inventory)
+  inventory_summary <- summarize_file_inventory(
+    inventory
+  )
+
+  inventory_check <- check_inventory_completeness(
+    inventory
+  )
 
   list(
     inventory = inventory,
+    summary = inventory_summary,
     validation = inventory_check
   )
 }
-
 
 # 2. IMPORT STAGE ---------------------------------------------
 
@@ -181,12 +186,12 @@ run_identity_stage <- function(imported_data) {
   )
 
   cat("Student ID registry validation: PASSED\n")
-
   list(
     imported_data = imported_data,
     diagnostic = diagnostic_data,
     remedial = remedial_data,
     matching = student_matching,
+    identity_cases = student_identity_cases,
     excluded = cleaned_data$excluded,
     registry = student_registry
   )
