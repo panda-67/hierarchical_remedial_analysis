@@ -63,7 +63,8 @@ FUNCTION_MODULES <- c(
   "R/functions_audit.R",
   "R/functions_long.R",
   "R/functions_export.R",
-  "R/analysis/functions_data_pipeline.R"
+  "R/analysis/functions_data_pipeline.R",
+  "R/analysis/functions_analysis_preparation.R"
 )
 
 missing_modules <- FUNCTION_MODULES[
@@ -186,9 +187,26 @@ remedial_long <- long_result$remedial_long
 student_paired <- long_result$student_paired
 long_validation <- long_result$validation
 
+# ==========================================================
+# 10. ANALYSIS DATASET PREPARATION
+# ==========================================================
+
+cat("\n")
+cat("==================================================\n")
+cat("          ANALYSIS DATASET PREPARATION             \n")
+cat("==================================================\n")
+
+analysis_data <- prepare_analysis_datasets(
+  student_paired = student_paired,
+  remedial_long = remedial_long
+)
+
+rq1_dataset <- analysis_data$rq1_dataset
+rq2_dataset <- analysis_data$rq2_dataset
+analysis_attrition_log <- analysis_data$attrition_log
 
 # ==========================================================
-# 10. PIPELINE SUMMARY
+# 11. PIPELINE SUMMARY
 # ==========================================================
 
 cat("\n")
@@ -223,6 +241,12 @@ cat("\nLong datasets:\n")
 cat("  Diagnostic:", nrow(diagnostic_long), "observations\n")
 cat("  Remedial:", nrow(remedial_long), "observations\n")
 cat("  Student paired:", nrow(student_paired), "students\n")
+
+cat("\nAnalysis datasets:\n")
+
+cat("  RQ1:", nrow(rq1_dataset), "observations\n")
+cat("  RQ2:", nrow(rq2_dataset), "observations\n")
+cat("  Attrition records:", nrow(analysis_attrition_log), "\n")
 
 cat("\n")
 cat("==================================================\n")
