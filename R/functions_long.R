@@ -12,9 +12,7 @@ parse_duration_seconds <- function(x) {
 
   result <- rep(NA_real_, length(x))
 
-  valid <- !is.na(x) &
-    x != "" &
-    x != "-"
+  valid <- !is.na(x) & x != "" & x != "-"
 
   if (!any(valid)) {
     return(result)
@@ -22,63 +20,45 @@ parse_duration_seconds <- function(x) {
 
   values <- x[valid]
 
-  parts <- stringr::str_split(
+  # Format MM:SS
+  match_mmss <- stringr::str_match(
     values,
-    ":",
-    simplify = TRUE
+    "^(\\d+):(\\d{1,2})$"
   )
 
-  n_parts <- ncol(parts)
+  valid_mmss <- !is.na(match_mmss[, 1])
 
-  parsed <- rep(NA_real_, length(values))
+  if (any(valid_mmss)) {
+    minutes <- as.numeric(match_mmss[valid_mmss, 2])
+    seconds <- as.numeric(match_mmss[valid_mmss, 3])
 
-  if (n_parts == 2L) {
-    minutes <- suppressWarnings(
-      as.numeric(parts[, 1])
-    )
+    valid_seconds <- seconds < 60
 
-    seconds <- suppressWarnings(
-      as.numeric(parts[, 2])
-    )
+    parsed <- rep(NA_real_, length(minutes))
+    parsed[valid_seconds] <-
+      minutes[valid_seconds] * 60 + seconds[valid_seconds]
 
-    valid_format <- !is.na(minutes) &
-      !is.na(seconds) &
-      minutes >= 0 &
-      seconds >= 0 &
-      seconds < 60
-
-    parsed[valid_format] <-
-      minutes[valid_format] * 60 + seconds[valid_format]
-  } else if (n_parts == 3L) {
-    hours <- suppressWarnings(
-      as.numeric(parts[, 1])
-    )
-
-    minutes <- suppressWarnings(
-      as.numeric(parts[, 2])
-    )
-
-    seconds <- suppressWarnings(
-      as.numeric(parts[, 3])
-    )
-
-    valid_format <- !is.na(hours) &
-      !is.na(minutes) &
-      !is.na(seconds) &
-      hours >= 0 &
-      minutes >= 0 &
-      minutes < 60 &
-      seconds >= 0 &
-      seconds < 60
-
-    parsed[valid_format] <-
-      hours[valid_format] *
-      3600 +
-      minutes[valid_format] * 60 +
-      seconds[valid_format]
+    result[which(valid)[valid_mmss]] <- parsed
   }
 
-  result[valid] <- parsed
+  # Format HH:MM:SS
+  match_hhmmss <- stringr::str_match(
+    values,
+    "^(\\d+):([0-5]?\\d):([0-5]?\\d)$"
+  )
+
+  valid_hhmmss <- !is.na(match_hhmmss[, 1])
+
+  if (any(valid_hhmmss)) {
+    hours <- as.numeric(match_hhmmss[valid_hhmmss, 2])
+    minutes <- as.numeric(match_hhmmss[valid_hhmmss, 3])
+    seconds <- as.numeric(match_hhmmss[valid_hhmmss, 4])
+
+    parsed <-
+      hours * 3600 + minutes * 60 + seconds
+
+    result[which(valid)[valid_hhmmss]] <- parsed
+  }
 
   result
 }
