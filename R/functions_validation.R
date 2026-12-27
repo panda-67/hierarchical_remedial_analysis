@@ -232,12 +232,12 @@ summarize_source_metadata <- function(
 ) {
   data |>
     dplyr::count(
-      .data$source_type,
-      .data$source_name,
-      .data$school,
-      .data$analysis_group,
-      .data$topic,
-      .data$attempt,
+      source_type,
+      source_name,
+      school,
+      analysis_group,
+      topic,
+      attempt,
       name = "n_observations"
     ) |>
     dplyr::mutate(
@@ -473,10 +473,10 @@ inspect_student_identity_cases <- function(
 ) {
   ambiguous_keys <- student_matching$ambiguous_diagnostic |>
     dplyr::select(
-      .data$source_type,
-      .data$source_name,
-      .data$analysis_group,
-      .data$student_name_key
+      source_type,
+      source_name,
+      analysis_group,
+      student_name_key
     )
 
   extract_records <- function(data, dataset_name) {
