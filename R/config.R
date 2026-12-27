@@ -10,8 +10,8 @@ PROJECT_NAME <- "Bilangan Bulat Remedial Learning Analysis"
 PROJECT_VERSION <- "0.2.0"
 
 # PROJECT_ROOT is initialized by main.R.
-# When config.R is sourced independently for inspection,
-# the current working directory is used as a fallback.
+# When config.R is sourced independently, the current
+# working directory is used as a fallback.
 
 if (!exists("PROJECT_ROOT", inherits = FALSE)) {
   PROJECT_ROOT <- normalizePath(
@@ -21,35 +21,232 @@ if (!exists("PROJECT_ROOT", inherits = FALSE)) {
   )
 }
 
-if (!dir.exists(file.path(PROJECT_ROOT, "R"))) {
+PROJECT_ROOT <- normalizePath(
+  PROJECT_ROOT,
+  winslash = "/",
+  mustWork = TRUE
+)
+
+REQUIRED_PROJECT_ENTRIES <- c(
+  "main.R",
+  "R",
+  "data"
+)
+
+missing_project_entries <- REQUIRED_PROJECT_ENTRIES[
+  !file.exists(
+    file.path(PROJECT_ROOT, REQUIRED_PROJECT_ENTRIES)
+  )
+]
+
+if (length(missing_project_entries) > 0L) {
   stop(
-    "Invalid project root: directory 'R' was not found in ",
+    "Invalid project root: missing required project entries: ",
+    paste(missing_project_entries, collapse = ", "),
+    "\nProject root: ",
     PROJECT_ROOT,
     call. = FALSE
   )
 }
 
-
 # ==========================================================
 # 2. DIRECTORY STRUCTURE
 # ==========================================================
 
-DIR_RAW <- file.path(PROJECT_ROOT, "data", "raw")
-DIR_INTERIM <- file.path(PROJECT_ROOT, "data", "interim")
-DIR_PROCESSED <- file.path(PROJECT_ROOT, "data", "processed")
-DIR_OUTPUT <- file.path(PROJECT_ROOT, "data", "output")
+# ----------------------------------------------------------
+# Data directories
+# ----------------------------------------------------------
 
-DIR_RESULTS <- file.path(PROJECT_ROOT, "results")
-DIR_TABLES <- file.path(DIR_RESULTS, "tables")
-DIR_FIGURES <- file.path(DIR_RESULTS, "figures")
-DIR_MODELS <- file.path(DIR_RESULTS, "models")
-DIR_DIAGNOSTICS <- file.path(DIR_RESULTS, "diagnostics")
+DIR_DATA <- file.path(
+  PROJECT_ROOT,
+  "data"
+)
 
-DIR_REPORTS <- file.path(PROJECT_ROOT, "reports")
-DIR_TESTS <- file.path(PROJECT_ROOT, "tests")
+DIR_RAW <- file.path(
+  DIR_DATA,
+  "raw"
+)
+
+DIR_INTERIM <- file.path(
+  DIR_DATA,
+  "interim"
+)
+
+DIR_PROCESSED <- file.path(
+  DIR_DATA,
+  "processed"
+)
+
+# ----------------------------------------------------------
+# Results directories
+# ----------------------------------------------------------
+
+DIR_RESULTS <- file.path(
+  PROJECT_ROOT,
+  "results"
+)
+
+DIR_TABLES <- file.path(
+  DIR_RESULTS,
+  "tables"
+)
+
+DIR_TABLES_DESCRIPTIVE <- file.path(
+  DIR_TABLES,
+  "descriptive"
+)
+
+DIR_TABLES_RQ1 <- file.path(
+  DIR_TABLES,
+  "rq1"
+)
+
+DIR_TABLES_RQ2 <- file.path(
+  DIR_TABLES,
+  "rq2"
+)
+
+DIR_TABLES_RQ3 <- file.path(
+  DIR_TABLES,
+  "rq3"
+)
+
+
+DIR_FIGURES <- file.path(
+  DIR_RESULTS,
+  "figures"
+)
+
+DIR_FIGURES_RQ1 <- file.path(
+  DIR_FIGURES,
+  "rq1"
+)
+
+DIR_FIGURES_RQ2 <- file.path(
+  DIR_FIGURES,
+  "rq2"
+)
+
+DIR_FIGURES_RQ3 <- file.path(
+  DIR_FIGURES,
+  "rq3"
+)
+
+
+DIR_MODELS <- file.path(
+  DIR_RESULTS,
+  "models"
+)
+
+DIR_MODELS_RQ2 <- file.path(
+  DIR_MODELS,
+  "rq2"
+)
+
+DIR_MODELS_RQ3 <- file.path(
+  DIR_MODELS,
+  "rq3"
+)
+
+DIR_DIAGNOSTICS <- file.path(
+  DIR_RESULTS,
+  "diagnostics"
+)
+
+
+# ----------------------------------------------------------
+# Report directories
+# ----------------------------------------------------------
+
+DIR_REPORTS <- file.path(
+  PROJECT_ROOT,
+  "reports"
+)
+
+DIR_REPORTS_METHODS <- file.path(
+  DIR_REPORTS,
+  "methods"
+)
+
+DIR_REPORTS_INTERMEDIATE <- file.path(
+  DIR_REPORTS,
+  "intermediate"
+)
+
+DIR_REPORTS_FINAL <- file.path(
+  DIR_REPORTS,
+  "final"
+)
+
+
+# ----------------------------------------------------------
+# Data discovery
+# ----------------------------------------------------------
 
 DATA_DISCOVERY_ROOT <- DIR_RAW
 
+
+# ----------------------------------------------------------
+# Project directory initialization
+# ----------------------------------------------------------
+
+PROJECT_DIRECTORIES <- c(
+  DIR_RAW,
+  DIR_INTERIM,
+  DIR_PROCESSED,
+
+  DIR_TABLES_DESCRIPTIVE,
+  DIR_TABLES_RQ1,
+  DIR_TABLES_RQ2,
+  DIR_TABLES_RQ3,
+
+  DIR_FIGURES_RQ1,
+  DIR_FIGURES_RQ2,
+  DIR_FIGURES_RQ3,
+
+  DIR_MODELS_RQ2,
+  DIR_MODELS_RQ3,
+  DIR_DIAGNOSTICS,
+
+  DIR_REPORTS_METHODS,
+  DIR_REPORTS_INTERMEDIATE,
+  DIR_REPORTS_FINAL
+)
+
+initialize_project_directories <- function() {
+  missing_directories <- PROJECT_DIRECTORIES[
+    !dir.exists(PROJECT_DIRECTORIES)
+  ]
+
+  if (length(missing_directories) > 0L) {
+    invisible(
+      lapply(
+        missing_directories,
+        function(directory) {
+          dir.create(
+            directory,
+            recursive = TRUE,
+            showWarnings = FALSE
+          )
+        }
+      )
+    )
+  }
+
+  failed_directories <- PROJECT_DIRECTORIES[
+    !dir.exists(PROJECT_DIRECTORIES)
+  ]
+
+  if (length(failed_directories) > 0L) {
+    stop(
+      "Failed to initialize project directories: ",
+      paste(failed_directories, collapse = ", "),
+      call. = FALSE
+    )
+  }
+
+  invisible(PROJECT_DIRECTORIES)
+}
 
 # ==========================================================
 # 3. FILE DISCOVERY

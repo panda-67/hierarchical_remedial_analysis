@@ -2,7 +2,36 @@
 # 1. LOAD CONFIGURATION
 # ==========================================================
 
-source("R/config.R")
+# Establish project root from the current working directory.
+
+PROJECT_ROOT <- normalizePath(
+  getwd(),
+  winslash = "/",
+  mustWork = TRUE
+)
+
+if (
+  !file.exists(file.path(PROJECT_ROOT, "main.R")) ||
+    !dir.exists(file.path(PROJECT_ROOT, "R"))
+) {
+  stop(
+    "Please run main.R from the project root directory.",
+    call. = FALSE
+  )
+}
+
+source(
+  file.path(
+    PROJECT_ROOT,
+    "R",
+    "config.R"
+  )
+)
+
+# Initialize project directory structure.
+
+initialize_project_directories()
+
 
 # ==========================================================
 # 2. INSTALL & LOAD PACKAGES

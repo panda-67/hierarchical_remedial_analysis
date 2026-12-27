@@ -556,8 +556,6 @@ Raw imported data must remain intact. Analytical exclusions are implemented thro
 
 ## 10. Project Architecture
 
-The project uses a modular R architecture with a single orchestration script.
-
 ```text
 hierarchical_remedial_analysis/
 │
@@ -566,7 +564,7 @@ hierarchical_remedial_analysis/
 ├── .gitignore
 ├── .Rprofile
 ├── renv.lock
-├── hierarchical_remedial_analysis.Rproj
+├── school-remedial-analysis.Rproj
 │
 ├── R/
 │   ├── config.R
@@ -577,16 +575,9 @@ hierarchical_remedial_analysis/
 │   ├── functions_long.R
 │   ├── functions_export.R
 │   │
-│   ├── analysis/
-│   │   ├── functions_analysis_common.R
-│   │   ├── functions_rq1.R
-│   │   ├── functions_rq2.R
-│   │   └── functions_rq3.R
-│   │
-│   └── models/
-│       ├── functions_model_common.R
-│       ├── functions_model_rq2.R
-│       └── functions_model_rq3.R
+│   └── analysis/
+│       ├── functions_data_pipeline.R
+│       └── functions_visualization_common.R
 │
 ├── data/
 │   ├── raw/
@@ -594,12 +585,7 @@ hierarchical_remedial_analysis/
 │   └── processed/
 │
 ├── results/
-│   ├── tables/
-│   │   ├── descriptive/
-│   │   ├── rq1/
-│   │   ├── rq2/
-│   │   └── rq3/
-│   │
+│   ├── diagnostics/
 │   ├── figures/
 │   │   ├── rq1/
 │   │   ├── rq2/
@@ -609,21 +595,66 @@ hierarchical_remedial_analysis/
 │   │   ├── rq2/
 │   │   └── rq3/
 │   │
-│   └── diagnostics/
+│   └── tables/
+│       ├── descriptive/
+│       ├── rq1/
+│       ├── rq2/
+│       └── rq3/
 │
 ├── reports/
 │   ├── methods/
 │   ├── intermediate/
-│   └── final/
+│   ├── final/
+│   ├── report_hierarchical.Rmd
+│   └── Hierarchical_Report.pdf
 │
-└── tests/
-    ├── testthat.R
-    └── testthat/
+└── renv/
+    ├── activate.R
+    └── settings.json
 ```
 
-This is the target architecture. Directories that are not yet used do not need to be created immediately.
+### 10.1 Directory Description
 
-### 10.1 Root `main.R`
+| Directory / File           | Description                                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `main.R`                   | Main entry point and sole orchestrator of the analysis pipeline.                                     |
+| `R/config.R`               | Central project configuration, directory definitions, analysis parameters, and package requirements. |
+| `R/functions_import.R`     | Functions for discovering and importing assessment data.                                             |
+| `R/functions_validation.R` | Functions for validating imported assessment data.                                                   |
+| `R/functions_merge.R`      | Functions for merging Diagnostic and Remedial datasets.                                              |
+| `R/functions_audit.R`      | Functions for auditing adaptive progression and data integrity.                                      |
+| `R/functions_long.R`       | Functions for transforming assessment datasets into long format.                                     |
+| `R/functions_export.R`     | Functions for exporting analysis datasets and outputs.                                               |
+| `R/analysis/`              | Analysis-specific functions and shared analysis utilities.                                           |
+| `data/raw/`                | Original assessment files.                                                                           |
+| `data/interim/`            | Intermediate datasets, audit records, transformation logs, and attrition logs.                       |
+| `data/processed/`          | Validated and processed datasets prepared for statistical analysis.                                  |
+| `results/diagnostics/`     | Statistical and model diagnostic outputs.                                                            |
+| `results/figures/`         | Research figures organized by research question.                                                     |
+| `results/models/`          | Fitted statistical models organized by research question.                                            |
+| `results/tables/`          | Descriptive and inferential tables organized by research question.                                   |
+| `reports/methods/`         | Research methodology documentation.                                                                  |
+| `reports/intermediate/`    | Intermediate analytical reports.                                                                     |
+| `reports/final/`           | Final research reports.                                                                              |
+| `renv/`                    | Project-specific R environment activation and settings.                                              |
+| `renv.lock`                | Lockfile recording package versions for reproducibility.                                             |
+
+### 10.2 Pipeline Execution
+
+The analysis pipeline is executed exclusively through `main.R`. Function modules under `R/` provide reusable definitions and are sourced by the main script.
+
+The pipeline covers data discovery and import, validation, dataset merging, adaptive progression auditing, long-format transformation, analysis dataset preparation, statistical analysis, model evaluation, result export, and report generation.
+
+### 10.3 Directory and File Management
+
+- Original assessment files in `data/raw/` are preserved.
+- Intermediate and processed datasets are managed separately to maintain data provenance.
+- Generated analytical outputs are organized under `results/`.
+- The `renv.lock` file is maintained for reproducible package management.
+- The `renv/library/` directory is excluded from version control.
+- Temporary debugging scripts and modules that have not yet been audited are not considered part of the documented pipeline architecture.
+
+### 10.4 Root `main.R`
 
 `main.R` is the **only pipeline entry point**.
 
@@ -639,7 +670,7 @@ It is responsible for:
 
 The pipeline is orchestrated from beginning to end in `main.R`.
 
-### 10.2 Data Processing Modules
+### 10.5 Data Processing Modules
 
 Modules directly under `R/` contain reusable functions for:
 
@@ -652,7 +683,7 @@ Modules directly under `R/` contain reusable functions for:
 
 These modules define functions; they do not independently execute the research pipeline.
 
-### 10.3 Analysis Modules
+### 10.6 Analysis Modules
 
 `R/analysis/` contains research-question-specific analytical functions.
 
@@ -661,7 +692,7 @@ These modules define functions; they do not independently execute the research p
 - `functions_rq2.R`: predictor interpretation, effect summaries, and RQ2 analytical outputs.
 - `functions_rq3.R`: random-effect interpretation and RQ3 analytical outputs.
 
-### 10.4 Model Modules
+### 10.7 Model Modules
 
 `R/models/` contains model specifications and reusable model-fitting functions.
 
@@ -670,16 +701,6 @@ These modules define functions; they do not independently execute the research p
 - `functions_model_rq3.R`: functions for extracting and evaluating random-effect variation relevant to RQ3.
 
 Model source code is kept separate from fitted model objects.
-
-### 10.5 Results and Reports
-
-- `results/models/` stores fitted model objects, such as `.rds` files.
-- `results/tables/` stores analytical and descriptive tables.
-- `results/figures/` stores visualizations.
-- `results/diagnostics/` stores model and data diagnostic outputs.
-- `reports/methods/` stores methodological documentation.
-- `reports/intermediate/` stores intermediate research reports.
-- `reports/final/` stores final research reports.
 
 ---
 

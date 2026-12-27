@@ -42,19 +42,54 @@ data/raw/*
 # Results
 ############################################################
 
-results/models/*
-results/figures/*
-results/tables/*
-results/workspace.RData
+# Ignore generated result files.
+results/models/**
+results/figures/**
+results/tables/**
+results/diagnostics/**
 
-!results/models/.gitkeep
-!results/figures/.gitkeep
-!results/tables/.gitkeep
+# Preserve directory structure.
+!results/models/
+!results/figures/
+!results/tables/
+!results/diagnostics/
+
+!results/models/**/
+!results/figures/**/
+!results/tables/**/
+!results/diagnostics/**/
+
+# Preserve .gitkeep files.
+!results/models/**/.gitkeep
+!results/figures/**/.gitkeep
+!results/tables/**/.gitkeep
+!results/diagnostics/**/.gitkeep
+
+results/workspace.RData
 
 ############################################################
 # Output Reports
 ############################################################
 
+# Generated reports.
+reports/*.pdf
+reports/*.html
+reports/*.docx
+reports/*.tex
+reports/*.log
+reports/*.aux
+reports/*.out
+
+# Generated reports in subdirectories.
+reports/**/*.pdf
+reports/**/*.html
+reports/**/*.docx
+reports/**/*.tex
+reports/**/*.log
+reports/**/*.aux
+reports/**/*.out
+
+# Legacy output directory.
 output/*
 !output/.gitkeep
 
