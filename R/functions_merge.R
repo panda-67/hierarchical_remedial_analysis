@@ -1,15 +1,88 @@
-build_student_id_registry <- function(
-  diagnostic_data,
-  remedial_data,
-  registry_path,
-  expected_students = 468L
-) {
+############################################################
+# STUDENT ID REGISTRY
+############################################################
+
+validate_student_registry <- function(registry) {
+  if (!is.data.frame(registry)) {
+    stop("Student ID registry must be a data frame.", call. = FALSE)
+  }
+
   key_columns <- c(
     "source_type",
     "source_name",
     "analysis_group",
     "student_name_key"
   )
+
+  required_columns <- c(key_columns, "student_id")
+  missing_columns <- setdiff(required_columns, names(registry))
+
+  if (length(missing_columns) > 0L) {
+    stop(
+      "Student ID registry is missing columns: ",
+      paste(missing_columns, collapse = ", "),
+      call. = FALSE
+    )
+  }
+
+  registry <- registry |>
+    dplyr::select(dplyr::all_of(required_columns)) |>
+    dplyr::mutate(
+      dplyr::across(
+        dplyr::all_of(required_columns),
+        as.character
+      )
+    )
+
+  invalid_keys <- registry |>
+    dplyr::filter(
+      is.na(.data$source_type) |
+        !nzchar(trimws(.data$source_type)) |
+        is.na(.data$source_name) |
+        !nzchar(trimws(.data$source_name)) |
+        is.na(.data$student_name_key) |
+        !nzchar(trimws(.data$student_name_key))
+    )
+
+  if (nrow(invalid_keys) > 0L) {
+    stop(
+      "Student ID registry contains invalid identity keys.",
+      call. = FALSE
+    )
+  }
+
+  invalid_ids <- is.na(registry$student_id) |
+    !grepl("^STU_[0-9]{4,}$", registry$student_id)
+
+  if (any(invalid_ids)) {
+    stop(
+      "Student ID registry contains missing or invalid student IDs.",
+      call. = FALSE
+    )
+  }
+
+  if (
+    anyDuplicated(registry$student_id) > 0L ||
+      anyDuplicated(registry[key_columns]) > 0L
+  ) {
+    stop(
+      "Student ID registry contains duplicate IDs or identity keys.",
+      call. = FALSE
+    )
+  }
+
+  invisible(registry)
+}
+
+
+prepare_student_keys <- function(data, dataset_name) {
+  if (!is.data.frame(data)) {
+    stop(
+      dataset_name,
+      " data must be a data frame.",
+      call. = FALSE
+    )
+  }
 
   required_columns <- c(
     "source_type",
@@ -18,42 +91,90 @@ build_student_id_registry <- function(
     "nama_siswa"
   )
 
-  validate_input <- function(data, dataset_name) {
-    missing_columns <- setdiff(required_columns, names(data))
+  missing_columns <- setdiff(required_columns, names(data))
 
-    if (length(missing_columns) > 0L) {
-      stop(
-        sprintf(
-          "%s is missing required columns: %s",
-          dataset_name,
-          paste(missing_columns, collapse = ", ")
+  if (length(missing_columns) > 0L) {
+    stop(
+      dataset_name,
+      " is missing required columns: ",
+      paste(missing_columns, collapse = ", "),
+      call. = FALSE
+    )
+  }
+
+  if (!exists("normalize_student_name", mode = "function")) {
+    stop(
+      "normalize_student_name() must be defined before using student ID functions.",
+      call. = FALSE
+    )
+  }
+
+  data |>
+    dplyr::mutate(
+      student_name_key = normalize_student_name(.data$nama_siswa)
+    ) |>
+    dplyr::mutate(
+      dplyr::across(
+        dplyr::all_of(
+          c(
+            "source_type",
+            "source_name",
+            "analysis_group",
+            "student_name_key"
+          )
         ),
-        call. = FALSE
+        as.character
       )
-    }
+    )
+}
 
-    if (nrow(data) == 0L) {
-      stop(
-        sprintf("%s is empty.", dataset_name),
-        call. = FALSE
-      )
-    }
+
+build_student_id_registry <- function(
+  diagnostic_data,
+  remedial_data,
+  registry_path = STUDENT_ID_REGISTRY_RDS,
+  expected_students = EXPECTED_N_STUDENTS
+) {
+  key_columns <- c(
+    "source_type",
+    "source_name",
+    "analysis_group",
+    "student_name_key"
+  )
+
+  if (
+    length(expected_students) != 1L ||
+      is.na(expected_students) ||
+      expected_students < 1 ||
+      expected_students != as.integer(expected_students)
+  ) {
+    stop(
+      "expected_students must be a positive integer.",
+      call. = FALSE
+    )
   }
 
-  validate_input(diagnostic_data, "Diagnostic")
-  validate_input(remedial_data, "Remedial")
-
-  prepare_keys <- function(data) {
-    data |>
-      dplyr::mutate(
-        student_name_key = normalize_student_name(.data$nama_siswa)
-      ) |>
-      dplyr::select(dplyr::all_of(key_columns)) |>
-      dplyr::distinct()
+  if (
+    length(registry_path) != 1L ||
+      is.na(registry_path) ||
+      !nzchar(trimws(registry_path))
+  ) {
+    stop("registry_path must be a valid file path.", call. = FALSE)
   }
 
-  diagnostic_keys <- prepare_keys(diagnostic_data)
-  remedial_keys <- prepare_keys(remedial_data)
+  diagnostic_keys <- prepare_student_keys(
+    diagnostic_data,
+    "Diagnostic"
+  ) |>
+    dplyr::select(dplyr::all_of(key_columns)) |>
+    dplyr::distinct()
+
+  remedial_keys <- prepare_student_keys(
+    remedial_data,
+    "Remedial"
+  ) |>
+    dplyr::select(dplyr::all_of(key_columns)) |>
+    dplyr::distinct()
 
   invalid_keys <- dplyr::bind_rows(
     diagnostic_keys,
@@ -61,14 +182,16 @@ build_student_id_registry <- function(
   ) |>
     dplyr::filter(
       is.na(.data$source_type) |
+        !nzchar(trimws(.data$source_type)) |
         is.na(.data$source_name) |
+        !nzchar(trimws(.data$source_name)) |
         is.na(.data$student_name_key) |
-        .data$student_name_key == ""
+        !nzchar(trimws(.data$student_name_key))
     )
 
   if (nrow(invalid_keys) > 0L) {
     stop(
-      "Student identity keys contain missing or empty identity fields.",
+      "Diagnostic or Remedial contains invalid student identity keys.",
       call. = FALSE
     )
   }
@@ -76,16 +199,21 @@ build_student_id_registry <- function(
   diagnostic_only <- dplyr::anti_join(
     diagnostic_keys,
     remedial_keys,
-    by = key_columns
+    by = key_columns,
+    na_matches = "na"
   )
 
   remedial_only <- dplyr::anti_join(
     remedial_keys,
     diagnostic_keys,
-    by = key_columns
+    by = key_columns,
+    na_matches = "na"
   )
 
-  if (nrow(diagnostic_only) > 0L || nrow(remedial_only) > 0L) {
+  if (
+    nrow(diagnostic_only) > 0L ||
+      nrow(remedial_only) > 0L
+  ) {
     stop(
       paste(
         "Diagnostic and Remedial student identities do not match.",
@@ -110,45 +238,18 @@ build_student_id_registry <- function(
 
   if (file.exists(registry_path)) {
     registry <- readRDS(registry_path)
-
-    missing_registry_columns <- setdiff(
-      c(key_columns, "student_id"),
-      names(registry)
-    )
-
-    if (length(missing_registry_columns) > 0L) {
-      stop(
-        "Existing student ID registry has an invalid structure.",
-        call. = FALSE
-      )
-    }
+    validate_student_registry(registry)
 
     registry <- registry |>
       dplyr::select(
         dplyr::all_of(c(key_columns, "student_id"))
+      ) |>
+      dplyr::mutate(
+        dplyr::across(
+          dplyr::all_of(key_columns),
+          as.character
+        )
       )
-
-    if (
-      anyDuplicated(registry$student_id) > 0L ||
-        anyDuplicated(registry[key_columns]) > 0L
-    ) {
-      stop(
-        "Existing student ID registry contains duplicate IDs or identities.",
-        call. = FALSE
-      )
-    }
-
-    valid_id_format <- grepl(
-      "^STU_[0-9]{4,}$",
-      registry$student_id
-    )
-
-    if (!all(valid_id_format)) {
-      stop(
-        "Existing registry contains invalid student ID formats.",
-        call. = FALSE
-      )
-    }
   } else {
     registry <- tibble::tibble(
       source_type = character(),
@@ -162,33 +263,47 @@ build_student_id_registry <- function(
   new_keys <- current_keys |>
     dplyr::anti_join(
       registry,
-      by = key_columns
+      by = key_columns,
+      na_matches = "na"
     ) |>
     dplyr::arrange(
       .data$source_type,
       .data$source_name,
-      .data$analysis_group,
+      dplyr::desc(is.na(.data$analysis_group)),
+      dplyr::coalesce(.data$analysis_group, ""),
       .data$student_name_key
     )
 
   if (nrow(new_keys) > 0L) {
     existing_numbers <- if (nrow(registry) > 0L) {
-      as.integer(sub("^STU_", "", registry$student_id))
+      as.numeric(sub("^STU_", "", registry$student_id))
     } else {
-      integer()
+      numeric()
     }
 
     next_number <- if (length(existing_numbers) > 0L) {
-      max(existing_numbers) + 1L
+      max(existing_numbers) + 1
     } else {
-      1L
+      1
+    }
+
+    last_number <- next_number + nrow(new_keys) - 1
+
+    if (
+      !is.finite(last_number) ||
+        last_number > .Machine$integer.max
+    ) {
+      stop(
+        "Student ID sequence exceeds the supported integer range.",
+        call. = FALSE
+      )
     }
 
     new_keys <- new_keys |>
       dplyr::mutate(
         student_id = sprintf(
           "STU_%04d",
-          next_number + seq_len(dplyr::n()) - 1L
+          as.integer(next_number + dplyr::row_number() - 1L)
         )
       )
 
@@ -198,8 +313,15 @@ build_student_id_registry <- function(
     )
   }
 
+  validate_student_registry(registry)
+
   registry
 }
+
+
+############################################################
+# ASSIGN STUDENT ID
+############################################################
 
 assign_student_id <- function(
   data,
@@ -213,37 +335,47 @@ assign_student_id <- function(
     "student_name_key"
   )
 
-  required_columns <- c(
-    "source_type",
-    "source_name",
-    "analysis_group",
-    "nama_siswa"
-  )
+  validate_student_registry(registry)
 
-  missing_columns <- setdiff(required_columns, names(data))
+  data_with_key <- prepare_student_keys(
+    data,
+    dataset_name
+  ) |>
+    dplyr::select(-dplyr::any_of("student_id"))
 
-  if (length(missing_columns) > 0L) {
+  invalid_keys <- data_with_key |>
+    dplyr::filter(
+      is.na(.data$source_type) |
+        !nzchar(trimws(.data$source_type)) |
+        is.na(.data$source_name) |
+        !nzchar(trimws(.data$source_name)) |
+        is.na(.data$student_name_key) |
+        !nzchar(trimws(.data$student_name_key))
+    )
+
+  if (nrow(invalid_keys) > 0L) {
     stop(
-      sprintf(
-        "%s is missing required columns: %s",
-        dataset_name,
-        paste(missing_columns, collapse = ", ")
-      ),
+      dataset_name,
+      " contains invalid student identity keys.",
       call. = FALSE
     )
   }
 
-  data_with_key <- data |>
-    dplyr::select(-dplyr::any_of("student_id")) |>
-    dplyr::mutate(
-      student_name_key = normalize_student_name(.data$nama_siswa)
-    )
-
   assigned_data <- data_with_key |>
     dplyr::left_join(
       registry,
-      by = key_columns
+      by = key_columns,
+      relationship = "many-to-one",
+      na_matches = "na"
     )
+
+  if (nrow(assigned_data) != nrow(data)) {
+    stop(
+      dataset_name,
+      ": row count changed during student ID assignment.",
+      call. = FALSE
+    )
+  }
 
   unmatched_records <- assigned_data |>
     dplyr::filter(is.na(.data$student_id))
@@ -265,74 +397,128 @@ assign_student_id <- function(
 
 
 ############################################################
-# MERGE STUDENT DATA
+# MERGE DIAGNOSTIC AND REMEDIAL
 ############################################################
 
 merge_student_data <- function(diagnostic, remedial) {
-  if (!"student_id" %in% names(diagnostic)) {
-    stop("Diagnostic data does not contain student_id.")
+  if (
+    !is.data.frame(diagnostic) ||
+      !is.data.frame(remedial)
+  ) {
+    stop(
+      "Diagnostic and Remedial must both be data frames.",
+      call. = FALSE
+    )
   }
 
-  if (!"student_id" %in% names(remedial)) {
-    stop("Remedial data does not contain student_id.")
+  if (
+    !"student_id" %in% names(diagnostic) ||
+      !"student_id" %in% names(remedial)
+  ) {
+    stop(
+      "Both datasets must contain student_id.",
+      call. = FALSE
+    )
   }
 
-  diagnostic |>
+  diagnostic_check <- validate_student_id(diagnostic)
+  remedial_check <- validate_student_id(remedial)
+
+  if (
+    diagnostic_check$missing_student_id > 0L ||
+      diagnostic_check$duplicate_id > 0L ||
+      remedial_check$missing_student_id > 0L ||
+      remedial_check$duplicate_id > 0L
+  ) {
+    stop(
+      "Diagnostic or Remedial contains missing or duplicate student IDs.",
+      call. = FALSE
+    )
+  }
+  diagnostic_ids <- unique(diagnostic$student_id)
+  remedial_ids <- unique(remedial$student_id)
+
+  diagnostic_only <- setdiff(diagnostic_ids, remedial_ids)
+  remedial_only <- setdiff(remedial_ids, diagnostic_ids)
+
+  if (
+    length(diagnostic_only) > 0L ||
+      length(remedial_only) > 0L
+  ) {
+    stop(
+      sprintf(
+        paste(
+          "Student ID sets do not match.",
+          "Diagnostic only: %d; Remedial only: %d."
+        ),
+        length(diagnostic_only),
+        length(remedial_only)
+      ),
+      call. = FALSE
+    )
+  }
+
+  merged <- diagnostic |>
     dplyr::left_join(
       remedial,
       by = "student_id",
       suffix = c("_diag", "_rem"),
       relationship = "one-to-one"
     )
-}
 
-
-############################################################
-# VALIDATE STUDENT ID
-############################################################
-
-validate_student_id <- function(master) {
-  required_columns <- "student_id"
-
-  missing_columns <- setdiff(
-    required_columns,
-    names(master)
-  )
-
-  if (length(missing_columns) > 0L) {
+  if (nrow(merged) != nrow(diagnostic)) {
     stop(
-      "Missing required columns: ",
-      paste(missing_columns, collapse = ", ")
+      "Row count changed during Diagnostic–Remedial merge.",
+      call. = FALSE
     )
   }
 
-  list(
-    missing_student_id = sum(is.na(master$student_id)),
-    duplicate_id = sum(
-      duplicated(master$student_id[!is.na(master$student_id)])
+  if (anyDuplicated(merged$student_id) > 0L) {
+    stop(
+      "Merged dataset contains duplicate student IDs.",
+      call. = FALSE
     )
+  }
+
+  merged
+}
+
+
+############################################################
+# STUDENT ID VALIDATION
+############################################################
+
+validate_student_id <- function(data) {
+  if (!is.data.frame(data) || !"student_id" %in% names(data)) {
+    stop(
+      "Input must be a data frame containing student_id.",
+      call. = FALSE
+    )
+  }
+
+  student_ids <- as.character(data$student_id)
+
+  missing_ids <- is.na(student_ids) |
+    !nzchar(trimws(student_ids))
+
+  valid_ids <- student_ids[!missing_ids]
+
+  list(
+    n_rows = nrow(data),
+    n_unique_students = length(unique(valid_ids)),
+    missing_student_id = sum(missing_ids),
+    duplicate_id = sum(duplicated(valid_ids))
   )
 }
 
-############################################################
-# CHECK MERGE
-############################################################
 
 check_merge <- function(master) {
-  id_check <- validate_student_id(master)
-
-  list(
-    n_rows = nrow(master),
-    n_unique_students = dplyr::n_distinct(master$student_id),
-    missing_remedial = sum(is.na(master$status_remedial_rem)),
-    missing_score_rem = sum(is.na(master$skor_rem)),
-    missing_student_id = id_check$missing_student_id,
-    duplicate_id = id_check$duplicate_id
-  )
+  validate_student_id(master)
 }
 
+
 ############################################################
-# FILTER TOPIC
+# TOPIC FILTERING
 ############################################################
 
 filter_topic <- function(data, topic_filter = NULL) {
@@ -340,14 +526,37 @@ filter_topic <- function(data, topic_filter = NULL) {
     return(data)
   }
 
+  if (
+    length(topic_filter) != 1L ||
+      is.na(topic_filter) ||
+      !nzchar(trimws(topic_filter))
+  ) {
+    stop(
+      "topic_filter must be NULL or one non-empty string.",
+      call. = FALSE
+    )
+  }
+
+  if (!"topic" %in% names(data)) {
+    stop(
+      "Cannot filter topic: input data has no topic column.",
+      call. = FALSE
+    )
+  }
+
   data |>
     dplyr::filter(
       stringr::str_detect(
-        stringr::str_to_lower(.data$topic),
-        stringr::str_to_lower(topic_filter)
+        stringr::str_to_lower(
+          dplyr::coalesce(as.character(.data$topic), "")
+        ),
+        stringr::fixed(
+          stringr::str_to_lower(topic_filter)
+        )
       )
     )
 }
+
 
 ############################################################
 # MERGE ALL
@@ -357,23 +566,42 @@ merge_all <- function(
   data_raw,
   topic_filter = NULL
 ) {
-  diagnostic <-
-    filter_topic(
-      data_raw$diagnostic,
-      topic_filter
-    )
+  required_datasets <- c("diagnostic", "remedial")
 
-  remedial <-
-    filter_topic(
-      data_raw$remedial,
-      topic_filter
+  if (
+    !is.list(data_raw) ||
+      !all(required_datasets %in% names(data_raw))
+  ) {
+    stop(
+      "data_raw must contain diagnostic and remedial datasets.",
+      call. = FALSE
     )
+  }
 
-  merged <-
-    merge_student_data(
-      diagnostic,
-      remedial
+  diagnostic <- filter_topic(
+    data_raw$diagnostic,
+    topic_filter
+  )
+
+  remedial <- filter_topic(
+    data_raw$remedial,
+    topic_filter
+  )
+
+  if (
+    nrow(diagnostic) == 0L ||
+      nrow(remedial) == 0L
+  ) {
+    stop(
+      "Topic filtering resulted in an empty Diagnostic or Remedial dataset.",
+      call. = FALSE
     )
+  }
+
+  merged <- merge_student_data(
+    diagnostic,
+    remedial
+  )
 
   list(
     diagnostic = diagnostic,
@@ -381,30 +609,4 @@ merge_all <- function(
     master = merged,
     report = check_merge(merged)
   )
-}
-
-attach_student_id <- function(diagnostic, remedial) {
-  student_key <-
-    diagnostic |>
-    dplyr::select(
-      school,
-      class,
-      topic,
-      nis,
-      nama_siswa,
-      jenis_kelamin,
-      tanggal_lahir
-    ) |>
-    dplyr::distinct()
-
-  remedial |>
-    dplyr::left_join(
-      student_key,
-      by = c(
-        "school",
-        "class",
-        "topic",
-        "nama_siswa"
-      )
-    )
 }
