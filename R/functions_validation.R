@@ -4,6 +4,38 @@
 ############################################################
 
 # ==========================================================
+# 0. VALIDATE DATA RAW
+# ==========================================================
+validate_raw_data_directory <- function(
+  raw_dir = DIR_RAW
+) {
+  excel_files <- list.files(
+    path = raw_dir,
+    pattern = "\\.(xlsx|xls)$",
+    recursive = TRUE,
+    full.names = TRUE,
+    ignore.case = TRUE
+  )
+
+  if (length(excel_files) == 0) {
+    stop(
+      "No Excel files found in: ",
+      raw_dir,
+      "\nPlease place the original Excel files (.xlsx or .xls) inside data/raw/.",
+      call. = FALSE
+    )
+  }
+
+  message(
+    "Raw data validation passed: ",
+    length(excel_files),
+    " Excel file(s) found."
+  )
+
+  invisible(excel_files)
+}
+
+# ==========================================================
 # 1. VALIDATE BASIC DATASET STRUCTURE
 # ==========================================================
 

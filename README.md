@@ -435,7 +435,9 @@ The binary outcome is modeled using a generalized linear mixed-effects model (GL
 The model is:
 
 $$
-\operatorname{logit}\left[P(Y_{ij}=1)\right] = \beta_0 +\beta_1 X_{1i} +\beta_2 X_{2i} +\beta_3 X_{3ij} +u_i+v_j
+\begin{aligned}
+\operatorname{logit}\left(P(Y_{ij}=1)\right) ={}& \beta_0 + \beta_1 X_{1i} + \beta_2 X_{2i} \\ &+ \beta_3 X_{3ij} + u_i + v_j
+\end{aligned}
 $$
 
 The random effects are assumed to follow normal distributions:
@@ -572,12 +574,13 @@ hierarchical_remedial_analysis/
 │
 ├── R/
 │   ├── config.R
-│   ├── functions_import.R
-│   ├── functions_validation.R
-│   ├── functions_merge.R
 │   ├── functions_audit.R
-│   ├── functions_long.R
 │   ├── functions_export.R
+│   ├── functions_import.R
+│   ├── functions_long.R
+│   ├── functions_merge.R
+│   ├── functions_statistics.R
+│   ├── functions_validation.R
 │   │
 │   ├── analysis/
 │   │   ├── functions_analysis_common.R
@@ -589,9 +592,9 @@ hierarchical_remedial_analysis/
 │   │   └── functions_visualization_common.R
 │   │
 │   └── models/
-│       ├── functions_models_common.R
-│       ├── functions_models_rq2.R
-│       └── functions_models_rq3.R
+│       ├── functions_model_common.R
+│       ├── functions_model_rq2.R
+│       └── functions_model_rq3.R
 │
 ├── data/
 │   ├── raw/
@@ -773,6 +776,7 @@ The current configured package set includes:
 - `emmeans`
 - `broom.mixed`
 - `writexl`
+- `DHARMa`
 
 Package requirements and project settings are maintained in `R/config.R`.
 
