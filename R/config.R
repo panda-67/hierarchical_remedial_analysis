@@ -483,7 +483,8 @@ REQUIRED_PACKAGES <- c(
   "effectsize",
   "emmeans",
   "broom.mixed",
-  "writexl"
+  "writexl",
+  "DHARMa"
 )
 
 

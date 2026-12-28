@@ -133,11 +133,9 @@ Package scores use a fixed denominator of 10 items.
 - Unanswered response (`-`) = 0.
 - Package score = number of correct responses divided by 10, multiplied by 100.
 
-\[
-\text{Package Score} =
-\frac{\text{Number of Correct Responses}}{10}
-\times 100
-\]
+$$
+\text{Package Score} = \frac{\text{Number of Correct Responses}}{10} \times 100
+$$
 
 A package with at least one actual response is considered started and can receive a package score under this rule, even when some items remain unanswered.
 
@@ -395,13 +393,9 @@ It includes:
 
 The score difference is defined as:
 
-\[
-\text{Score Change} =
-\text{Terminal Remedial Score}
--
-
-\text{Diagnostic Score}
-\]
+$$
+\text{Score Change} = \text{Terminal Remedial Score} - \text{Diagnostic Score}
+$$
 
 A paired score is available only when both the Diagnostic score and terminal Remedial score are available.
 
@@ -429,29 +423,39 @@ The analysis must not interpret a score difference as a causal intervention effe
 
 The primary item-level model is a binomial-logit GLMM.
 
-Let:
+- $Y_{ij}$ denotes the correctness of the Remedial response provided by student $i$ to item $j$.
+- $X_{1i}$ denotes student $i$'s Diagnostic score.
+- $X_{2i}$ denotes student $i$'s Diagnostic assessment duration.
+- $X_{3ij}$ denotes the duration of student $i$'s response to Remedial item $j$.
+- $u_i$ denotes the random intercept for student $i$.
+- $v_j$ denotes the random intercept for item $j$.
 
-- \(Y_{ij}\) denote the correctness of a Remedial response by student \(i\) to item \(j\).
-- \(X_{1i}\) denote the student's Diagnostic score.
-- \(X_{2i}\) denote the student's Diagnostic assessment duration.
-- \(X_{3ij}\) denote the duration of the student's response to Remedial item \(j\).
-- \(u_i\) denote the student random intercept.
-- \(v_j\) denote the item random intercept.
+The binary outcome is modeled using a generalized linear mixed-effects model (GLMM) with a binomial distribution and logit link:
 
 The model is:
 
-\[
-Y_{ij} \sim \operatorname{Bernoulli}(p_{ij})
-\]
+$$
+\operatorname{logit}\left[P(Y_{ij}=1)\right] = \beta_0 +\beta_1 X_{1i} +\beta_2 X_{2i} +\beta_3 X_{3ij} +u_i+v_j
+$$
 
-\[
-\operatorname{logit}(p_{ij}) =
-\beta_0 +
-\beta_1 X_{1i} +
-\beta_2 X_{2i} +
-\beta_3 X_{3ij} +
-u_i + v_j
-\]
+The random effects are assumed to follow normal distributions:
+
+$$
+u_i \sim N(0,\sigma_u^2)
+$$
+
+$$
+v_j \sim N(0,\sigma_v^2)
+$$
+
+The student and item random effects are assumed to be independent.
+
+Here, $Y_{ij}$ is a binary outcome:
+
+- $Y_{ij}=1$ indicates a correct Remedial response.
+- $Y_{ij}=0$ indicates an incorrect Remedial response.
+
+The fixed-effect coefficients $\beta_1$, $\beta_2$, and $\beta_3$ represent the associations of Diagnostic score, Diagnostic assessment duration, and Remedial item response duration, respectively, with the log-odds of answering a Remedial item correctly.
 
 The random intercepts account for dependence among responses from the same student and variation between items.
 
@@ -575,10 +579,19 @@ hierarchical_remedial_analysis/
 │   ├── functions_long.R
 │   ├── functions_export.R
 │   │
-│   └── analysis/
-│       ├── functions_analysis_preparation.R
-│       ├── functions_data_pipeline.R
-│       └── functions_visualization_common.R
+│   ├── analysis/
+│   │   ├── functions_analysis_common.R
+│   │   ├── functions_pipeline.R
+│   │   ├── functions_preparation.R
+│   │   ├── functions_rq1.R
+│   │   ├── functions_rq2.R
+│   │   ├── functions_rq3.R
+│   │   └── functions_visualization_common.R
+│   │
+│   └── models/
+│       ├── functions_models_common.R
+│       ├── functions_models_rq2.R
+│       └── functions_models_rq3.R
 │
 ├── data/
 │   ├── raw/

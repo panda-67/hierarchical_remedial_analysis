@@ -1,9 +1,6 @@
 # ==========================================================
 # 1. LOAD CONFIGURATION
 # ==========================================================
-
-# Establish project root from the current working directory.
-
 PROJECT_ROOT <- normalizePath(
   getwd(),
   winslash = "/",
@@ -14,24 +11,14 @@ if (
   !file.exists(file.path(PROJECT_ROOT, "main.R")) ||
     !dir.exists(file.path(PROJECT_ROOT, "R"))
 ) {
-  stop(
-    "Please run main.R from the project root directory.",
-    call. = FALSE
-  )
+  stop("Please run main.R from the project root directory.", call. = FALSE)
 }
 
-source(
-  file.path(
-    PROJECT_ROOT,
-    "R",
-    "config.R"
-  )
-)
+source(file.path(PROJECT_ROOT, "R", "config.R"))
 
 # Initialize project directory structure.
 
 initialize_project_directories()
-
 
 # ==========================================================
 # 2. INSTALL & LOAD PACKAGES
@@ -51,7 +38,6 @@ invisible(lapply(REQUIRED_PACKAGES, function(package) {
   )
 }))
 
-
 # ==========================================================
 # 3. LOAD FUNCTION MODULES
 # ==========================================================
@@ -64,8 +50,15 @@ FUNCTION_MODULES <- c(
   "R/functions_long.R",
   "R/functions_export.R",
   "R/functions_statistics.R",
-  "R/analysis/functions_data_pipeline.R",
-  "R/analysis/functions_analysis_preparation.R"
+  "R/analysis/functions_pipeline.R",
+  "R/analysis/functions_preparation.R",
+  "R/models/functions_model_common.R",
+  "R/models/functions_model_rq2.R",
+  "R/models/functions_model_rq3.R",
+  "R/analysis/functions_analysis_common.R",
+  "R/analysis/functions_rq1.R",
+  "R/analysis/functions_rq2.R",
+  "R/analysis/functions_rq3.R"
 )
 
 missing_modules <- FUNCTION_MODULES[
@@ -81,7 +74,6 @@ if (length(missing_modules) > 0L) {
 }
 
 invisible(lapply(FUNCTION_MODULES, source))
-
 
 # ==========================================================
 # 4. FILE INVENTORY
@@ -115,7 +107,6 @@ diagnostic_data <- import_result$diagnostic
 remedial_data <- import_result$remedial
 import_validation <- import_result$validation
 
-
 # ==========================================================
 # 6. STUDENT IDENTITY RESOLUTION
 # ==========================================================
@@ -138,7 +129,6 @@ student_identity_cases <- identity_result$identity_cases
 excluded_students <- identity_result$excluded
 student_id_registry <- identity_result$registry
 
-
 # ==========================================================
 # 7. ADAPTIVE ASSESSMENT AUDIT & NORMALIZATION
 # ==========================================================
@@ -153,7 +143,6 @@ adaptive_audit <- run_adaptive_audit_stage(
   remedial_data = remedial_data
 )
 
-
 # ==========================================================
 # 8. DATA MERGING
 # ==========================================================
@@ -167,7 +156,6 @@ merge_result <- run_merge_stage(imported_data = imported_data)
 
 master_data <- merge_result$master
 merge_report <- merge_result$report
-
 
 # ==========================================================
 # 9. LONG DATA TRANSFORMATION & VALIDATION
@@ -228,8 +216,6 @@ attrition_export_paths <- export_dataset(
   folder = DIR_DIAGNOSTICS
 )
 
-# Display exported files
-
 cat("\nExported analysis datasets:\n")
 
 cat("  RQ1 RDS: ", rq1_export_paths$rds, "\n", sep = "")
@@ -241,7 +227,7 @@ cat("  RQ2 CSV: ", rq2_export_paths$csv, "\n", sep = "")
 cat("  Attrition RDS: ", attrition_export_paths$rds, "\n", sep = "")
 cat("  Attrition CSV: ", attrition_export_paths$csv, "\n", sep = "")
 
-cat("\nAnalysis dataset export completed.\n")
+cat("\nAnalysis dataset export completed.")
 
 # Validate exported RQ dataset
 
@@ -300,7 +286,6 @@ dataset_dimensions <- tibble::tibble(
 cat("\nDataset dimensions:\n")
 print(dataset_dimensions, n = Inf)
 
-
 # 2. Build descriptive results -------------------------------
 
 descriptive_results <- build_descriptive_results(
@@ -333,7 +318,6 @@ descriptive_results <- build_descriptive_results(
   analysis_attrition_log = analysis_attrition_log
 )
 
-
 # 3. Save descriptive results --------------------------------
 
 descriptive_results_path <- file.path(
@@ -345,7 +329,6 @@ export_rds(
   descriptive_results,
   descriptive_results_path
 )
-
 
 # 4. Validate output -----------------------------------------
 
@@ -372,6 +355,13 @@ if (
   )
 }
 
+# Validate critical analysis dimensions
+stopifnot(
+  saved_descriptive_results$analysis$rq1_dimensions$n_observations == 308,
+  saved_descriptive_results$analysis$rq2_dimensions$n_observations == 5299
+)
+
+cat("\nDescriptive results integrity validation passed.\n")
 
 # 5. Completion report ---------------------------------------
 
@@ -385,7 +375,31 @@ cat("\nDESCRIPTIVE STATISTICS COMPLETED\n")
 cat("\n")
 
 # ==========================================================
-# 12. PIPELINE SUMMARY
+# STAGE 12 : STATISTICAL MODEL ANALYSIS (RQ1 - RQ3)
+# ==========================================================
+
+cat("==================================================\n")
+cat("           STATISTICAL MODEL ANALYSIS             \n")
+cat("==================================================\n")
+
+set.seed(RANDOM_SEED)
+
+model_results <- run_model_analysis(
+  rq1_dataset = rq1_dataset,
+  rq2_dataset = rq2_dataset
+)
+
+export_rds(model_results$rq1, file.path(DIR_TABLES_RQ1, "rq1_results.rds"))
+export_rds(model_results$rq2, file.path(DIR_MODELS_RQ2, "rq2_results.rds"))
+export_rds(model_results$rq3, file.path(DIR_MODELS_RQ3, "rq3_results.rds"))
+
+print(model_results$rq1$paired_t_test)
+print(model_results$rq1$trajectories$summary)
+print(model_results$rq2$odds_ratios)
+print(model_results$rq3$icc)
+
+# ==========================================================
+# 13. PIPELINE SUMMARY
 # ==========================================================
 
 cat("\n")

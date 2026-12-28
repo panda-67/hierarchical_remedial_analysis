@@ -239,7 +239,7 @@ build_descriptive_results <- function(
     diagnostic_summary = summary_statistics(diagnostic_data),
     remedial_summary = summary_statistics(remedial_data),
 
-    diagnostic_missingness = import_validation$missingness,
+    dataset_missingness = import_validation$missingness,
     duplicate_records = import_validation$duplicates,
     metadata_validation = import_validation$metadata
   )
@@ -257,6 +257,8 @@ build_descriptive_results <- function(
       excluded_students
     ),
 
+    # Retained for internal audit; do not render raw records
+    # containing personal information in public reports.
     excluded_student_records = excluded_students,
 
     cohort_summary = .statistics_registry_summary(
@@ -359,6 +361,80 @@ build_descriptive_results <- function(
   # 6. RESEARCH DATASETS
   ##########################################################
 
+  # RQ1 terminal package frequency
+  rq1_terminal_package_frequency <- frequency_table(
+    rq1_dataset,
+    terminal_package
+  )
+
+  # RQ2 item frequency
+  rq2_item_frequency <- frequency_table(
+    rq2_dataset,
+    item
+  )
+
+  # RQ2 correctness frequency
+  rq2_correctness_frequency <- frequency_table(
+    rq2_dataset,
+    correctness
+  )
+
+  # RQ2 response status by package
+  rq2_response_status <- rq2_dataset |>
+    dplyr::count(
+      .data$package,
+      .data$response_status,
+      .drop = FALSE,
+      name = "n_observations"
+    )
+
+  # Student-level predictor summary
+  rq2_student_level <- rq2_dataset |>
+    dplyr::distinct(
+      .data$student_id,
+      .data$diagnostic_score,
+      .data$duration_diagnostic_seconds
+    )
+
+  rq2_student_predictor_summary <- numeric_summary(
+    rq2_student_level |>
+      dplyr::select(
+        diagnostic_score,
+        duration_diagnostic_seconds
+      )
+  )
+
+  # RQ2 numeric summary excluding item index
+  rq2_numeric_summary <- numeric_summary(
+    rq2_dataset |>
+      dplyr::select(
+        correctness,
+        diagnostic_score,
+        duration_diagnostic_seconds,
+        duration_item_seconds
+      )
+  )
+
+  # Item duration by package
+  rq2_item_duration_by_package <- rq2_dataset |>
+    dplyr::group_by(.data$package) |>
+    dplyr::summarise(
+      n_observations = dplyr::n(),
+      n_zero_duration = sum(
+        .data$duration_item_seconds == 0,
+        na.rm = TRUE
+      ),
+      pct_zero_duration = (.data$n_zero_duration / .data$n_observations) * 100,
+      .groups = "drop"
+    )
+
+  # Item duration summary
+  rq2_item_duration_summary <- numeric_summary(
+    rq2_dataset |>
+      dplyr::select(duration_item_seconds)
+  )
+
+  # Build research analysis results
   analysis_results <- list(
     rq1_summary = summary_statistics(rq1_dataset),
 
@@ -370,15 +446,29 @@ build_descriptive_results <- function(
       n_variables = ncol(rq1_dataset)
     ),
 
+    rq1_terminal_package_frequency = rq1_terminal_package_frequency,
+
     rq2_summary = summary_statistics(rq2_dataset),
 
-    rq2_numeric_summary = numeric_summary(rq2_dataset),
+    rq2_numeric_summary = rq2_numeric_summary,
 
     rq2_dimensions = tibble::tibble(
       dataset = "RQ2",
       n_observations = nrow(rq2_dataset),
       n_variables = ncol(rq2_dataset)
     ),
+
+    rq2_item_frequency = rq2_item_frequency,
+
+    rq2_correctness_frequency = rq2_correctness_frequency,
+
+    rq2_response_status = rq2_response_status,
+
+    rq2_student_predictor_summary = rq2_student_predictor_summary,
+
+    rq2_item_duration_by_package = rq2_item_duration_by_package,
+
+    rq2_item_duration_summary = rq2_item_duration_summary,
 
     analysis_attrition = analysis_attrition_log
   )
