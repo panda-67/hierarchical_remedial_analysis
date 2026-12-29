@@ -14,7 +14,7 @@ if (
   stop("Please run main.R from the project root directory.", call. = FALSE)
 }
 
-source(file.path(PROJECT_ROOT, "R", "config.R"))
+source(file.path(PROJECT_ROOT, "R", "core", "config.R"))
 
 # Initialize project directory structure.
 
@@ -43,22 +43,25 @@ invisible(lapply(REQUIRED_PACKAGES, function(package) {
 # ==========================================================
 
 FUNCTION_MODULES <- c(
-  "R/functions_import.R",
-  "R/functions_validation.R",
-  "R/functions_merge.R",
-  "R/functions_audit.R",
-  "R/functions_long.R",
-  "R/functions_export.R",
-  "R/functions_statistics.R",
-  "R/analysis/functions_pipeline.R",
-  "R/analysis/functions_preparation.R",
-  "R/models/functions_model_common.R",
-  "R/models/functions_model_rq2.R",
-  "R/models/functions_model_rq3.R",
+  "R/core/functions_audit.R",
+  "R/core/functions_export.R",
+  "R/core/functions_import.R",
+  "R/core/functions_long.R",
+  "R/core/functions_merge.R",
+  "R/core/functions_statistics.R",
+  "R/core/functions_validation.R",
   "R/analysis/functions_analysis_common.R",
+  "R/analysis/functions_export_rq1.R",
+  "R/analysis/functions_pipeline.R",
+  "R/analysis/functions_pipeline_audit.R",
+  "R/analysis/functions_preparation.R",
   "R/analysis/functions_rq1.R",
   "R/analysis/functions_rq2.R",
-  "R/analysis/functions_rq3.R"
+  "R/analysis/functions_rq3.R",
+  "R/analysis/functions_visualization_rq1.R",
+  "R/models/functions_model_common.R",
+  "R/models/functions_model_rq2.R",
+  "R/models/functions_model_rq3.R"
 )
 
 missing_modules <- FUNCTION_MODULES[
@@ -75,6 +78,11 @@ if (length(missing_modules) > 0L) {
 
 invisible(lapply(FUNCTION_MODULES, source))
 
+validate_raw_data_directory()
+
+pipeline_audit <- new_pipeline_audit()
+
+# Continue pipeline
 # ==========================================================
 # 4. FILE INVENTORY
 # ==========================================================
@@ -89,6 +97,17 @@ inventory_result <- run_inventory_stage()
 inventory <- inventory_result$inventory
 inventory_validation <- inventory_result$validation
 inventory_summary <- inventory_result$summary
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "file_inventory",
+  dataset = "source_files",
+  input_artifact = "data/raw/",
+  output_artifact = "file_inventory",
+  output_data = inventory,
+  unit = "file",
+  function_name = "run_inventory_stage"
+)
 
 # ==========================================================
 # 5. DATA IMPORT & INITIAL VALIDATION
@@ -106,6 +125,28 @@ import_result <- run_import_stage(
 diagnostic_data <- import_result$diagnostic
 remedial_data <- import_result$remedial
 import_validation <- import_result$validation
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "import_validation",
+  dataset = "Diagnostic",
+  input_artifact = "READY Diagnostic Excel files",
+  output_artifact = "diagnostic_imported",
+  output_data = diagnostic_data,
+  unit = "student_record",
+  function_name = "run_import_stage"
+)
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "import_validation",
+  dataset = "Remedial",
+  input_artifact = "READY Remedial Excel files",
+  output_artifact = "remedial_imported",
+  output_data = remedial_data,
+  unit = "student_record",
+  function_name = "run_import_stage"
+)
 
 # ==========================================================
 # 6. STUDENT IDENTITY RESOLUTION
@@ -129,6 +170,57 @@ student_identity_cases <- identity_result$identity_cases
 excluded_students <- identity_result$excluded
 student_id_registry <- identity_result$registry
 
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "identity_resolution",
+  dataset = "Diagnostic",
+  input_artifact = "diagnostic_imported",
+  output_artifact = "diagnostic_with_student_id",
+  input_data = import_result$diagnostic,
+  output_data = diagnostic_data,
+  unit = "student_record",
+  function_name = "run_identity_stage"
+)
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "identity_resolution",
+  dataset = "Remedial",
+  input_artifact = "remedial_imported",
+  output_artifact = "remedial_with_student_id",
+  input_data = import_result$remedial,
+  output_data = remedial_data,
+  unit = "student_record",
+  function_name = "run_identity_stage"
+)
+
+identity_ids <- if (nrow(excluded_students) > 0L) {
+  paste(
+    excluded_students$dataset,
+    excluded_students$source_type,
+    excluded_students$source_name,
+    excluded_students$analysis_group,
+    excluded_students$student_name_key,
+    sep = "|"
+  )
+} else {
+  character()
+}
+
+pipeline_audit <- record_pipeline_attrition(
+  audit = pipeline_audit,
+  attrition_id = "AT_IDENTITY_001",
+  stage = "identity_resolution",
+  dataset = "Diagnostic and Remedial source records",
+  criterion = "Ambiguous student identity",
+  rationale = "Records with ambiguous identity keys are excluded before persistent student IDs are assigned.",
+  observations_before = nrow(import_result$diagnostic) +
+    nrow(import_result$remedial),
+  observations_after = nrow(diagnostic_data) + nrow(remedial_data),
+  unit = "source_record",
+  affected_ids = identity_ids
+)
+
 # ==========================================================
 # 7. ADAPTIVE ASSESSMENT AUDIT & NORMALIZATION
 # ==========================================================
@@ -141,6 +233,23 @@ cat("==================================================\n")
 adaptive_audit <- run_adaptive_audit_stage(
   diagnostic_data = diagnostic_data,
   remedial_data = remedial_data
+)
+
+pipeline_audit <- adapt_existing_adaptive_logs(
+  audit = pipeline_audit,
+  adaptive_audit = adaptive_audit
+)
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "adaptive_audit",
+  dataset = "normalized_remedial",
+  input_artifact = "remedial_with_student_id",
+  output_artifact = "normalized_remedial_audit",
+  input_data = remedial_data,
+  output_data = adaptive_audit$normalized_remedial,
+  unit = "response",
+  function_name = "run_adaptive_audit_stage"
 )
 
 # ==========================================================
@@ -156,6 +265,19 @@ merge_result <- run_merge_stage(imported_data = imported_data)
 
 master_data <- merge_result$master
 merge_report <- merge_result$report
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "merge",
+  dataset = "master_data",
+  input_artifact = "diagnostic_with_student_id + remedial_with_student_id",
+  output_artifact = "master_data",
+  input_data = diagnostic_data,
+  output_data = master_data,
+  unit = "student",
+  function_name = "run_merge_stage",
+  notes = "One-to-one merge by student_id."
+)
 
 # ==========================================================
 # 9. LONG DATA TRANSFORMATION & VALIDATION
@@ -176,6 +298,65 @@ diagnostic_long <- long_result$diagnostic_long
 remedial_long <- long_result$remedial_long
 student_paired <- long_result$student_paired
 long_validation <- long_result$validation
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "long_transformation",
+  dataset = "diagnostic_long",
+  input_artifact = "diagnostic_with_student_id",
+  output_artifact = "diagnostic_long",
+  input_data = diagnostic_data,
+  output_data = diagnostic_long,
+  unit = "student_item",
+  function_name = "build_diagnostic_long"
+)
+
+pipeline_audit <- record_pipeline_transformation(
+  audit = pipeline_audit,
+  transformation_id = "TR_LONG_001",
+  stage = "long_transformation",
+  dataset = "diagnostic_long",
+  transformation = "Wide-to-long Diagnostic item transformation",
+  rule = "One record per student and Diagnostic item.",
+  input_data = diagnostic_data,
+  output_data = diagnostic_long,
+  unit = "student_item"
+)
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "long_transformation",
+  dataset = "remedial_long",
+  input_artifact = "normalized_remedial_audit",
+  output_artifact = "remedial_long",
+  input_data = adaptive_audit$normalized_remedial,
+  output_data = remedial_long,
+  unit = "student_package_item",
+  function_name = "build_remedial_long"
+)
+
+pipeline_audit <- record_pipeline_transformation(
+  audit = pipeline_audit,
+  transformation_id = "TR_LONG_002",
+  stage = "long_transformation",
+  dataset = "remedial_long",
+  transformation = "Remedial item-level long transformation",
+  rule = "One record per student, package, and item.",
+  input_data = adaptive_audit$normalized_remedial,
+  output_data = remedial_long,
+  unit = "student_package_item"
+)
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "long_transformation",
+  dataset = "student_paired",
+  input_artifact = "adaptive_audit + diagnostic data",
+  output_artifact = "student_paired",
+  output_data = student_paired,
+  unit = "student",
+  function_name = "build_student_paired"
+)
 
 # ==========================================================
 # 10. ANALYSIS DATASET PREPARATION
@@ -229,6 +410,38 @@ cat("  Attrition CSV: ", attrition_export_paths$csv, "\n", sep = "")
 
 cat("\nAnalysis dataset export completed.")
 
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "analysis_preparation",
+  dataset = "rq1_dataset",
+  input_artifact = "student_paired",
+  output_artifact = "rq1_analysis_dataset",
+  input_data = student_paired,
+  output_data = rq1_dataset,
+  unit = "student",
+  function_name = "prepare_rq1_dataset"
+)
+
+pipeline_audit <- record_pipeline_stage(
+  audit = pipeline_audit,
+  stage = "analysis_preparation",
+  dataset = "rq2_dataset",
+  input_artifact = "remedial_long",
+  output_artifact = "rq2_model_dataset",
+  input_data = remedial_long,
+  output_data = rq2_dataset,
+  unit = "response",
+  function_name = "prepare_rq2_dataset"
+)
+
+pipeline_audit <- record_analysis_attrition(
+  audit = pipeline_audit,
+  student_paired = student_paired,
+  remedial_long = remedial_long,
+  rq1_dataset = rq1_dataset,
+  rq2_dataset = rq2_dataset
+)
+
 # Validate exported RQ dataset
 
 export_validation <- validate_analysis_exports(
@@ -244,6 +457,21 @@ cat("\nExport validation summary:\n")
 print(export_validation)
 
 cat("\nAll exported datasets passed validation.\n")
+
+pipeline_audit_export_paths <- export_pipeline_audit(
+  audit = pipeline_audit,
+  output_dir = DIR_INTERIM
+)
+
+cat("\nPipeline audit logs exported:\n")
+cat("  Provenance: ", pipeline_audit_export_paths$provenance, "\n", sep = "")
+cat(
+  "  Transformation: ",
+  pipeline_audit_export_paths$transformation,
+  "\n",
+  sep = ""
+)
+cat("  Attrition: ", pipeline_audit_export_paths$attrition, "\n", sep = "")
 
 ############################################################
 # STAGE 11 : DESCRIPTIVE STATISTICS
@@ -389,14 +617,81 @@ model_results <- run_model_analysis(
   rq2_dataset = rq2_dataset
 )
 
-export_rds(model_results$rq1, file.path(DIR_TABLES_RQ1, "rq1_results.rds"))
-export_rds(model_results$rq2, file.path(DIR_MODELS_RQ2, "rq2_results.rds"))
-export_rds(model_results$rq3, file.path(DIR_MODELS_RQ3, "rq3_results.rds"))
+required_model_results <- c("rq1", "rq2", "rq3")
 
+missing_model_results <- setdiff(
+  required_model_results,
+  names(model_results)
+)
+
+if (length(missing_model_results) > 0L) {
+  stop(
+    "Missing model results: ",
+    paste(missing_model_results, collapse = ", "),
+    call. = FALSE
+  )
+}
+
+cat("--------------------------------------------------\n")
+cat("                  RQ1 EXPORT                       \n")
+cat("--------------------------------------------------\n")
+
+rq1_export_paths <- export_rq1_results(
+  model_results$rq1,
+  DIR_TABLES_RQ1
+)
+
+cat("\nRQ1 statistical results exported.\n")
+
+cat("--------------------------------------------------\n")
+cat("              RQ1 VISUALIZATION                    \n")
+cat("--------------------------------------------------\n")
+
+RQ1_FIGURE_DIR <- file.path(
+  DIR_FIGURES,
+  "rq1"
+)
+
+rq1_visualization_results <- export_rq1_visualizations(
+  rq1_dataset = rq1_dataset,
+  student_paired = student_paired,
+  rq1_results = model_results$rq1,
+  output_dir = RQ1_FIGURE_DIR
+)
+
+cat("\nRQ1 visualizations exported.\n")
+
+cat("\n")
+cat("--------------------------------------------------\n")
+cat("              RQ2 AND RQ3 EXPORT                   \n")
+cat("--------------------------------------------------\n")
+
+export_rds(
+  model_results$rq2,
+  file.path(DIR_MODELS_RQ2, "rq2_results.rds")
+)
+
+export_rds(
+  model_results$rq3,
+  file.path(DIR_MODELS_RQ3, "rq3_results.rds")
+)
+
+cat("\nRQ2 and RQ3 results exported.\n")
+
+cat("\n")
+cat("RQ1: Paired t-test\n")
 print(model_results$rq1$paired_t_test)
+
+cat("\nRQ1: Trajectory summary\n")
 print(model_results$rq1$trajectories$summary)
+
+cat("\nRQ2: Odds ratios\n")
 print(model_results$rq2$odds_ratios)
+
+cat("\nRQ3: Intraclass correlation coefficient\n")
 print(model_results$rq3$icc)
+
+cat("\nSTATISTICAL MODEL ANALYSIS COMPLETED\n")
 
 # ==========================================================
 # 13. PIPELINE SUMMARY

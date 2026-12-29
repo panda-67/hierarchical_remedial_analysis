@@ -436,7 +436,8 @@ The model is:
 
 $$
 \begin{aligned}
-\operatorname{logit}\left(P(Y_{ij}=1)\right) ={}& \beta_0 + \beta_1 X_{1i} + \beta_2 X_{2i} \\ &+ \beta_3 X_{3ij} + u_i + v_j
+\ln\!\left(\frac{P(Y_{ij}=1)}{1 - P(Y_{ij}=1)}\right) ={}& \beta_0 + \beta_1 X_{1i} + \beta_2 X_{2i} \\
+&+ \beta_3 X_{3ij} + u_i + v_j
 \end{aligned}
 $$
 
@@ -573,23 +574,25 @@ hierarchical_remedial_analysis/
 ├── school-remedial-analysis.Rproj
 │
 ├── R/
-│   ├── config.R
-│   ├── functions_audit.R
-│   ├── functions_export.R
-│   ├── functions_import.R
-│   ├── functions_long.R
-│   ├── functions_merge.R
-│   ├── functions_statistics.R
-│   ├── functions_validation.R
+│   ├── core/
+│   │   ├── config.R
+│   │   ├── functions_audit.R
+│   │   ├── functions_export.R
+│   │   ├── functions_import.R
+│   │   ├── functions_long.R
+│   │   ├── functions_merge.R
+│   │   ├── functions_statistics.R
+│   │   └── functions_validation.R
 │   │
 │   ├── analysis/
 │   │   ├── functions_analysis_common.R
+│   │   ├── functions_export_rq1.R
 │   │   ├── functions_pipeline.R
 │   │   ├── functions_preparation.R
 │   │   ├── functions_rq1.R
 │   │   ├── functions_rq2.R
 │   │   ├── functions_rq3.R
-│   │   └── functions_visualization_common.R
+│   │   └── functions_visualization_rq1.R
 │   │
 │   └── models/
 │       ├── functions_model_common.R
