@@ -585,8 +585,13 @@ if (
 
 # Validate critical analysis dimensions
 stopifnot(
-  saved_descriptive_results$analysis$rq1_dimensions$n_observations == 308,
-  saved_descriptive_results$analysis$rq2_dimensions$n_observations == 5299
+  saved_descriptive_results$analysis$rq1_dimensions$n_observations == 468,
+  saved_descriptive_results$analysis$rq2_dimensions$n_observations == 5299,
+  saved_descriptive_results$analysis$analysis_attrition |>
+    nrow() ==
+    29,
+  saved_descriptive_results$analysis$rq1_pair_inclusion$n_source_pairs == 233,
+  saved_descriptive_results$analysis$rq1_pair_inclusion$n_max_pairs == 308
 )
 
 cat("\nDescriptive results integrity validation passed.\n")

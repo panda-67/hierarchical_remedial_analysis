@@ -18,98 +18,73 @@ prepare_rq1_visualization_data <- function(
   required_rq1 <- c(
     "student_id",
     "diagnostic_score",
-    "remedial_score",
-    "score_change",
-    "terminal_package"
+    "remedial_score_source",
+    "score_change_source",
+    "pair_included_source",
+    "package_score_a_valid",
+    "package_score_b_valid",
+    "package_score_c_valid",
+    "remedial_score_max",
+    "score_change_max",
+    "pair_included_max",
+    "trajectory"
   )
 
   required_student <- c(
     "student_id",
+    "terminal_package",
+    "pair_included",
     "n_answered_terminal",
     "n_correct_terminal",
     "score_remedial_terminal"
   )
 
-  missing_rq1 <- setdiff(
+  validate_required_columns(
+    rq1_dataset,
     required_rq1,
-    names(rq1_dataset)
+    "rq1_dataset"
   )
 
-  missing_student <- setdiff(
+  validate_required_columns(
+    student_paired,
     required_student,
-    names(student_paired)
+    "student_paired"
   )
 
-  if (length(missing_rq1) > 0) {
-    stop(
-      "Missing RQ1 columns: ",
-      paste(missing_rq1, collapse = ", ")
-    )
+  if (anyDuplicated(rq1_dataset$student_id)) {
+    stop("rq1_dataset contains duplicate student IDs.")
   }
 
-  if (length(missing_student) > 0) {
-    stop(
-      "Missing student_paired columns: ",
-      paste(missing_student, collapse = ", ")
-    )
-  }
-
-  if (!"trajectories" %in% names(rq1_results)) {
-    stop("RQ1 trajectory results are unavailable.")
-  }
-
-  trajectory_data <- rq1_results$trajectories$individual
-
-  if (is.null(trajectory_data)) {
-    stop("RQ1 individual trajectory data are unavailable.")
-  }
-
-  required_trajectory <- c(
-    "student_id",
-    "trajectory"
-  )
-
-  missing_trajectory <- setdiff(
-    required_trajectory,
-    names(trajectory_data)
-  )
-
-  if (length(missing_trajectory) > 0) {
-    stop(
-      "Missing trajectory columns: ",
-      paste(missing_trajectory, collapse = ", ")
-    )
+  if (anyDuplicated(student_paired$student_id)) {
+    stop("student_paired contains duplicate student IDs.")
   }
 
   completion_data <- student_paired |>
-    dplyr::filter(pair_included) |>
     dplyr::select(
       student_id,
+      terminal_package,
+      pair_included,
       n_answered_terminal,
       n_correct_terminal,
       score_remedial_terminal
     ) |>
     dplyr::mutate(
-      completion_rate = n_answered_terminal / 10 * 100,
-
+      completion_rate = dplyr::if_else(
+        pair_included %in% TRUE,
+        n_answered_terminal / 10 * 100,
+        NA_real_
+      ),
       accuracy_answered = dplyr::if_else(
-        n_answered_terminal > 0,
+        pair_included %in% TRUE & n_answered_terminal > 0,
         n_correct_terminal / n_answered_terminal * 100,
         NA_real_
       )
-    )
+    ) |>
+    dplyr::select(-pair_included)
 
   visualization_data <- rq1_dataset |>
     dplyr::left_join(
       completion_data,
-      by = "student_id"
-    ) |>
-    dplyr::left_join(
-      trajectory_data |>
-        dplyr::select(
-          student_id,
-          trajectory
-        ),
       by = "student_id"
     ) |>
     dplyr::mutate(
@@ -117,34 +92,60 @@ prepare_rq1_visualization_data <- function(
         terminal_package,
         levels = c("A", "B", "C")
       ),
-
       trajectory = factor(
         trajectory,
         levels = c("Naik", "Tetap", "Turun")
       )
     )
 
-  if (anyNA(visualization_data$completion_rate)) {
+  # Validate source-score pairs
+  if (sum(visualization_data$pair_included_source %in% TRUE) != 233L) {
     stop(
-      "Completion rate contains missing values ",
-      "for observations in rq1_dataset."
+      "Unexpected number of source-score pairs in visualization data."
     )
   }
+
+  # Validate package-maximum pairs
+  if (sum(visualization_data$pair_included_max %in% TRUE) != 308L) {
+    stop(
+      "Unexpected number of package-maximum pairs in visualization data."
+    )
+  }
+
+  # Validate source score change
+  expected_source_change <-
+    visualization_data$remedial_score_source -
+    visualization_data$diagnostic_score
 
   if (
     any(
       abs(
-        visualization_data$remedial_score -
-          visualization_data$score_remedial_terminal
+        visualization_data$score_change_source -
+          expected_source_change
       ) >
-        1e-10,
+        1e-8,
       na.rm = TRUE
     )
   ) {
-    stop(
-      "Remedial score mismatch between ",
-      "rq1_dataset and student_paired."
+    stop("Source score change validation failed.")
+  }
+
+  # Validate package maximum score change
+  expected_max_change <-
+    visualization_data$remedial_score_max -
+    visualization_data$diagnostic_score
+
+  if (
+    any(
+      abs(
+        visualization_data$score_change_max -
+          expected_max_change
+      ) >
+        1e-8,
+      na.rm = TRUE
     )
+  ) {
+    stop("Package maximum score change validation failed.")
   }
 
   visualization_data
@@ -155,15 +156,16 @@ prepare_rq1_visualization_data <- function(
 
 plot_rq1_paired_scores <- function(data) {
   plot_data <- data |>
+    dplyr::filter(pair_included_source %in% TRUE) |>
     dplyr::select(
       student_id,
       diagnostic_score,
-      remedial_score
+      remedial_score_source
     ) |>
     tidyr::pivot_longer(
       cols = c(
         diagnostic_score,
-        remedial_score
+        remedial_score_source
       ),
       names_to = "assessment",
       values_to = "score"
@@ -173,11 +175,11 @@ plot_rq1_paired_scores <- function(data) {
         assessment,
         levels = c(
           "diagnostic_score",
-          "remedial_score"
+          "remedial_score_source"
         ),
         labels = c(
           "Diagnostic",
-          "Terminal Remedial"
+          "Remedial source"
         )
       )
     )
@@ -191,22 +193,17 @@ plot_rq1_paired_scores <- function(data) {
     )
   ) +
     ggplot2::geom_line(
-      color = "#A0A0A0",
-      alpha = 0.13,
-      linewidth = 0.35
+      color = "grey65",
+      alpha = 0.20,
+      linewidth = 0.4
     ) +
     ggplot2::geom_point(
-      ggplot2::aes(
-        color = assessment
-      ),
+      ggplot2::aes(color = assessment),
       alpha = 0.35,
       size = 1.5
     ) +
     ggplot2::stat_summary(
-      ggplot2::aes(
-        group = assessment,
-        color = assessment
-      ),
+      ggplot2::aes(group = assessment, color = assessment),
       fun = mean,
       geom = "point",
       size = 4
@@ -214,56 +211,39 @@ plot_rq1_paired_scores <- function(data) {
     ggplot2::scale_color_manual(
       values = c(
         "Diagnostic" = "#0072B2",
-        "Terminal Remedial" = "#D55E00"
+        "Remedial source" = "#D55E00"
       )
     ) +
     ggplot2::scale_y_continuous(
       limits = c(0, 100),
-      breaks = seq(0, 100, 20),
-      expand = ggplot2::expansion(mult = c(0, 0.03))
+      breaks = seq(0, 100, 20)
     ) +
     ggplot2::labs(
-      title = "Diagnostic and Terminal Remedial Scores",
-      subtitle = "Paired observations for 308 students",
+      title = "Diagnostic versus Remedial Source Scores",
+      subtitle = "Paired observations (n = 233)",
       x = NULL,
-      y = "Score (%)",
+      y = "Score",
       color = "Assessment",
       caption = paste(
         "Each line represents one student.",
-        "Points represent individual scores;",
-        "larger points represent group means."
+        "Larger points represent group means."
       )
     ) +
-    ggplot2::theme_minimal(
-      base_size = 12
-    ) +
+    ggplot2::theme_minimal(base_size = 12) +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(
-        face = "bold",
-        size = 14
-      ),
-      plot.subtitle = ggplot2::element_text(
-        color = "grey35"
-      ),
-      axis.title = ggplot2::element_text(
-        face = "bold"
-      ),
+      plot.title = ggplot2::element_text(face = "bold"),
       legend.position = "bottom",
-      panel.grid.minor = ggplot2::element_blank(),
-      plot.caption = ggplot2::element_text(
-        size = 9,
-        color = "grey40"
-      )
+      panel.grid.minor = ggplot2::element_blank()
     )
 }
 
 
 # 3. Distribution of trajectories -----------------------------------------
 
-prepare_rq1_package_trajectory_data <- function(
+prepare_rq1_package_trajectory_summary <- function(
   rq1_dataset
 ) {
-  rq1_dataset |>
+  trajectory_data <- rq1_dataset |>
     dplyr::select(
       student_id,
       diagnostic_score,
@@ -299,68 +279,26 @@ prepare_rq1_package_trajectory_data <- function(
         )
       )
     )
-}
 
-
-plot_rq1_package_trajectories <- function(data) {
-  ggplot2::ggplot(
-    data,
-    ggplot2::aes(
-      x = stage,
-      y = score,
-      group = student_id
-    )
-  ) +
-    ggplot2::geom_line(
-      alpha = 0.12,
-      color = "grey50"
-    ) +
-    ggplot2::geom_point(
-      alpha = 0.12,
-      size = 0.8
-    ) +
-    ggplot2::stat_summary(
-      ggplot2::aes(
-        group = 1
-      ),
-      fun = mean,
-      geom = "line",
-      linewidth = 1.2,
-      color = "#0072B2"
-    ) +
-    ggplot2::stat_summary(
-      ggplot2::aes(
-        group = 1
-      ),
-      fun = mean,
-      geom = "point",
-      size = 3,
-      color = "#0072B2"
-    ) +
-    ggplot2::labs(
-      title = "Diagnostic and Remedial Package Score Trajectories",
-      subtitle = paste(
-        "Individual student scores across Diagnostic,",
-        "Package A, Package B, and Package C"
-      ),
-      x = "Assessment stage",
-      y = "Score"
-    ) +
-    ggplot2::scale_y_continuous(
-      limits = c(0, 100),
-      breaks = seq(0, 100, 20)
-    ) +
-    ggplot2::theme_minimal(
-      base_size = 12
-    ) +
-    ggplot2::theme(
-      plot.title = ggplot2::element_text(
-        face = "bold"
-      ),
-      axis.title = ggplot2::element_text(
-        face = "bold"
-      ),
-      panel.grid.minor = ggplot2::element_blank()
+  trajectory_data |>
+    dplyr::filter(is.finite(score)) |>
+    dplyr::group_by(stage) |>
+    dplyr::summarise(
+      n = dplyr::n(),
+      mean = mean(score),
+      sd = stats::sd(score),
+      se = sd / sqrt(n),
+      ci_low = if (n > 1) {
+        mean - stats::qt(0.975, df = n - 1) * se
+      } else {
+        NA_real_
+      },
+      ci_high = if (n > 1) {
+        mean + stats::qt(0.975, df = n - 1) * se
+      } else {
+        NA_real_
+      },
+      .groups = "drop"
     )
 }
 
@@ -590,11 +528,15 @@ plot_rq1_package_trajectories <- function(data) {
 # 4. Distribution of score changes ---------------------------------------
 
 plot_rq1_score_change <- function(data) {
-  ggplot2::ggplot(
-    data,
-    ggplot2::aes(
-      x = score_change
+  plot_data <- data |>
+    dplyr::filter(
+      pair_included_source %in% TRUE,
+      is.finite(score_change_source)
     )
+
+  ggplot2::ggplot(
+    plot_data,
+    ggplot2::aes(x = score_change_source)
   ) +
     ggplot2::geom_histogram(
       binwidth = 5,
@@ -610,13 +552,13 @@ plot_rq1_score_change <- function(data) {
       linewidth = 0.8
     ) +
     ggplot2::geom_vline(
-      xintercept = mean(data$score_change, na.rm = TRUE),
+      xintercept = mean(plot_data$score_change_source),
       color = "#009E73",
       linewidth = 0.9
     ) +
     ggplot2::labs(
-      title = "Distribution of Score Changes",
-      subtitle = "Terminal Remedial score minus Diagnostic score",
+      title = "Distribution of Diagnostic-to-Remedial Score Changes",
+      subtitle = "Remedial source score minus Diagnostic score (n = 233)",
       x = "Score change (percentage points)",
       y = "Number of students",
       caption = paste(
@@ -624,20 +566,9 @@ plot_rq1_score_change <- function(data) {
         "Green line: mean score change."
       )
     ) +
-    ggplot2::theme_minimal(
-      base_size = 12
-    ) +
+    ggplot2::theme_minimal(base_size = 12) +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(
-        face = "bold",
-        size = 14
-      ),
-      plot.subtitle = ggplot2::element_text(
-        color = "grey35"
-      ),
-      axis.title = ggplot2::element_text(
-        face = "bold"
-      ),
+      plot.title = ggplot2::element_text(face = "bold"),
       panel.grid.minor = ggplot2::element_blank()
     )
 }
@@ -646,32 +577,34 @@ plot_rq1_score_change <- function(data) {
 # 4. Score changes by terminal package -----------------------------------
 
 plot_rq1_package_comparison <- function(data) {
+  plot_data <- data |>
+    dplyr::filter(
+      pair_included_max %in% TRUE,
+      !is.na(terminal_package),
+      is.finite(score_change_max)
+    )
+
   ggplot2::ggplot(
-    data,
+    plot_data,
     ggplot2::aes(
       x = terminal_package,
-      y = score_change,
+      y = score_change_max,
       fill = terminal_package
     )
   ) +
     ggplot2::geom_hline(
       yintercept = 0,
       color = "grey40",
-      linetype = "dashed",
-      linewidth = 0.7
+      linetype = "dashed"
     ) +
     ggplot2::geom_boxplot(
       width = 0.55,
       alpha = 0.65,
-      outlier.shape = NA,
-      linewidth = 0.6
+      outlier.shape = NA
     ) +
     ggplot2::geom_jitter(
-      ggplot2::aes(
-        color = terminal_package
-      ),
+      ggplot2::aes(color = terminal_package),
       width = 0.12,
-      height = 0,
       alpha = 0.45,
       size = 1.8
     ) +
@@ -694,29 +627,17 @@ plot_rq1_package_comparison <- function(data) {
     ) +
     ggplot2::labs(
       title = "Score Changes by Terminal Package",
-      subtitle = "Descriptive comparison across adaptive terminal packages",
+      subtitle = "Diagnostic-to-maximum-package score change",
       x = "Terminal package",
       y = "Score change (percentage points)",
-      fill = "Terminal package",
       caption = paste(
-        "Groups are defined by adaptive progression;",
-        "differences are not causal package effects."
+        "Based on valid package-derived pairs.",
+        "Descriptive comparison; not causal package effects."
       )
     ) +
-    ggplot2::theme_minimal(
-      base_size = 12
-    ) +
+    ggplot2::theme_minimal(base_size = 12) +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(
-        face = "bold",
-        size = 14
-      ),
-      plot.subtitle = ggplot2::element_text(
-        color = "grey35"
-      ),
-      axis.title = ggplot2::element_text(
-        face = "bold"
-      ),
+      plot.title = ggplot2::element_text(face = "bold"),
       legend.position = "bottom",
       panel.grid.minor = ggplot2::element_blank()
     )
@@ -726,8 +647,14 @@ plot_rq1_package_comparison <- function(data) {
 # 5. Completion rate by terminal package -------------------------------
 
 plot_rq1_completion_by_package <- function(data) {
+  plot_data <- data |>
+    dplyr::filter(
+      is.finite(completion_rate),
+      !is.na(terminal_package)
+    )
+
   ggplot2::ggplot(
-    data,
+    plot_data,
     ggplot2::aes(
       x = terminal_package,
       y = completion_rate,
@@ -740,9 +667,7 @@ plot_rq1_completion_by_package <- function(data) {
       outlier.shape = NA
     ) +
     ggplot2::geom_jitter(
-      ggplot2::aes(
-        color = terminal_package
-      ),
+      ggplot2::aes(color = terminal_package),
       width = 0.12,
       alpha = 0.4,
       size = 1.6
@@ -766,30 +691,18 @@ plot_rq1_completion_by_package <- function(data) {
     ) +
     ggplot2::scale_y_continuous(
       limits = c(0, 100),
-      breaks = seq(0, 100, 20),
-      expand = ggplot2::expansion(mult = c(0, 0.03))
+      breaks = seq(0, 100, 20)
     ) +
     ggplot2::labs(
       title = "Terminal Package Completion Rate",
-      subtitle = "Percentage of answered items out of 10",
+      subtitle = "Answered items out of 10",
       x = "Terminal package",
       y = "Completion rate (%)",
       fill = "Terminal package"
     ) +
-    ggplot2::theme_minimal(
-      base_size = 12
-    ) +
+    ggplot2::theme_minimal(base_size = 12) +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(
-        face = "bold",
-        size = 14
-      ),
-      plot.subtitle = ggplot2::element_text(
-        color = "grey35"
-      ),
-      axis.title = ggplot2::element_text(
-        face = "bold"
-      ),
+      plot.title = ggplot2::element_text(face = "bold"),
       legend.position = "bottom",
       panel.grid.minor = ggplot2::element_blank()
     )
@@ -799,18 +712,22 @@ plot_rq1_completion_by_package <- function(data) {
 # 6. Completion rate and remedial score -------------------------------
 
 plot_rq1_completion_score <- function(data) {
+  plot_data <- data |>
+    dplyr::filter(
+      is.finite(completion_rate),
+      is.finite(score_remedial_terminal),
+      !is.na(terminal_package)
+    )
+
   ggplot2::ggplot(
-    data,
+    plot_data,
     ggplot2::aes(
       x = completion_rate,
-      y = remedial_score,
+      y = score_remedial_terminal,
       color = terminal_package
     )
   ) +
-    ggplot2::geom_point(
-      alpha = 0.55,
-      size = 2
-    ) +
+    ggplot2::geom_point(alpha = 0.55, size = 2) +
     ggplot2::geom_smooth(
       method = "lm",
       formula = y ~ x,
@@ -835,30 +752,19 @@ plot_rq1_completion_score <- function(data) {
       breaks = seq(0, 100, 20)
     ) +
     ggplot2::labs(
-      title = "Completion Rate and Terminal Remedial Score",
-      subtitle = "Relationship between answered items and total package score",
+      title = "Completion Rate and Terminal Package Score",
+      subtitle = "Descriptive relationship among terminal-package observations",
       x = "Completion rate (%)",
-      y = "Terminal Remedial score (%)",
+      y = "Terminal package score (%)",
       color = "Terminal package",
       caption = paste(
         "The fitted line is descriptive;",
         "it does not establish a causal relationship."
       )
     ) +
-    ggplot2::theme_minimal(
-      base_size = 12
-    ) +
+    ggplot2::theme_minimal(base_size = 12) +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(
-        face = "bold",
-        size = 14
-      ),
-      plot.subtitle = ggplot2::element_text(
-        color = "grey35"
-      ),
-      axis.title = ggplot2::element_text(
-        face = "bold"
-      ),
+      plot.title = ggplot2::element_text(face = "bold"),
       legend.position = "bottom",
       panel.grid.minor = ggplot2::element_blank()
     )
@@ -869,10 +775,8 @@ plot_rq1_completion_score <- function(data) {
 
 plot_rq1_trajectories <- function(data) {
   trajectory_summary <- data |>
-    dplyr::count(
-      trajectory,
-      .drop = FALSE
-    ) |>
+    dplyr::filter(!is.na(trajectory)) |>
+    dplyr::count(trajectory, .drop = FALSE) |>
     dplyr::mutate(
       proportion = n / sum(n),
       percentage = proportion * 100
@@ -880,15 +784,9 @@ plot_rq1_trajectories <- function(data) {
 
   ggplot2::ggplot(
     trajectory_summary,
-    ggplot2::aes(
-      x = trajectory,
-      y = percentage,
-      fill = trajectory
-    )
+    ggplot2::aes(x = trajectory, y = percentage, fill = trajectory)
   ) +
-    ggplot2::geom_col(
-      width = 0.65
-    ) +
+    ggplot2::geom_col(width = 0.65) +
     ggplot2::geom_text(
       ggplot2::aes(
         label = paste0(
@@ -909,32 +807,25 @@ plot_rq1_trajectories <- function(data) {
       ),
       drop = FALSE
     ) +
-    ggplot2::scale_y_continuous(
-      limits = c(0, 105),
-      breaks = seq(0, 100, 20),
-      expand = ggplot2::expansion(mult = c(0, 0.02))
-    ) +
+    ggplot2::scale_y_continuous(limits = c(0, 105), breaks = seq(0, 100, 20)) +
     ggplot2::labs(
       title = "Student Score Trajectories",
-      subtitle = "Classification based on Diagnostic-to-Remedial score change",
+      subtitle = paste(
+        "Based on Diagnostic-to-maximum Remedial package change",
+        "(n = 308)"
+      ),
+      caption = paste(
+        "Trajectory is classified from the difference between",
+        "package maximum score and Diagnostic score.",
+        "Percentages use 308 valid pairs as the denominator."
+      ),
       x = "Trajectory",
       y = "Students (%)",
       fill = "Trajectory"
     ) +
-    ggplot2::theme_minimal(
-      base_size = 12
-    ) +
+    ggplot2::theme_minimal(base_size = 12) +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(
-        face = "bold",
-        size = 14
-      ),
-      plot.subtitle = ggplot2::element_text(
-        color = "grey35"
-      ),
-      axis.title = ggplot2::element_text(
-        face = "bold"
-      ),
+      plot.title = ggplot2::element_text(face = "bold"),
       legend.position = "none",
       panel.grid.minor = ggplot2::element_blank()
     )
@@ -963,6 +854,11 @@ export_rq1_visualizations <- function(
     rq1_results = rq1_results
   )
 
+  package_trajectory_summary <-
+    prepare_rq1_package_trajectory_summary(
+      rq1_dataset
+    )
+
   plots <- list(
     paired_scores = plot_rq1_paired_scores(
       visualization_data
@@ -970,6 +866,10 @@ export_rq1_visualizations <- function(
 
     score_change = plot_rq1_score_change(
       visualization_data
+    ),
+
+    package_trajectories = plot_rq1_package_trajectories(
+      package_trajectory_summary
     ),
 
     package_comparison = plot_rq1_package_comparison(
@@ -990,17 +890,19 @@ export_rq1_visualizations <- function(
   )
 
   filenames <- c(
-    paired_scores = "rq1_paired_scores.png",
-    score_change = "rq1_score_change_distribution.png",
+    paired_scores = "rq1_paired_source_scores.png",
+    score_change = "rq1_source_score_change_distribution.png",
+    package_trajectories = "rq1_package_score_trajectories.png",
     package_comparison = "rq1_score_change_by_terminal_package.png",
     completion_by_package = "rq1_completion_by_terminal_package.png",
-    completion_score = "rq1_completion_vs_remedial_score.png",
+    completion_score = "rq1_completion_vs_terminal_score.png",
     trajectories = "rq1_student_trajectories.png"
   )
 
   dimensions <- list(
     paired_scores = c(9, 6),
     score_change = c(8, 6),
+    package_trajectories = c(9, 6),
     package_comparison = c(8, 6),
     completion_by_package = c(8, 6),
     completion_score = c(8, 6),
@@ -1022,7 +924,7 @@ export_rq1_visualizations <- function(
       width = dimensions[[plot_name]][1],
       height = dimensions[[plot_name]][2],
       units = "in",
-      dpi = 1200,
+      dpi = 900,
       bg = "white"
     )
 
@@ -1033,7 +935,8 @@ export_rq1_visualizations <- function(
     list(
       plots = plots,
       paths = output_paths,
-      data = visualization_data
+      data = visualization_data,
+      package_trajectory_summary = package_trajectory_summary
     )
   )
 }

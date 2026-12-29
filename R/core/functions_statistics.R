@@ -361,25 +361,136 @@ build_descriptive_results <- function(
   # 6. RESEARCH DATASETS
   ##########################################################
 
-  # RQ1 terminal package frequency
-  rq1_terminal_package_frequency <- frequency_table(
+  # --------------------------------------------------------
+  # RQ1: Pair inclusion and trajectory summaries
+  # --------------------------------------------------------
+
+  # Source-score pairs: primary RQ1 comparison
+  rq1_source_pair_summary <- rq1_dataset |>
+    dplyr::filter(.data$pair_included_source) |>
+    dplyr::summarise(
+      n_pairs = dplyr::n(),
+      diagnostic_mean = mean(
+        .data$diagnostic_score,
+        na.rm = TRUE
+      ),
+      diagnostic_sd = stats::sd(
+        .data$diagnostic_score,
+        na.rm = TRUE
+      ),
+      remedial_mean = mean(
+        .data$remedial_score_source,
+        na.rm = TRUE
+      ),
+      remedial_sd = stats::sd(
+        .data$remedial_score_source,
+        na.rm = TRUE
+      ),
+      mean_score_change = mean(
+        .data$score_change_source,
+        na.rm = TRUE
+      ),
+      sd_score_change = stats::sd(
+        .data$score_change_source,
+        na.rm = TRUE
+      )
+    )
+
+  # Package-maximum pairs: secondary RQ1 comparison
+  rq1_max_pair_summary <- rq1_dataset |>
+    dplyr::filter(.data$pair_included_max) |>
+    dplyr::summarise(
+      n_pairs = dplyr::n(),
+      diagnostic_mean = mean(
+        .data$diagnostic_score,
+        na.rm = TRUE
+      ),
+      diagnostic_sd = stats::sd(
+        .data$diagnostic_score,
+        na.rm = TRUE
+      ),
+      remedial_max_mean = mean(
+        .data$remedial_score_max,
+        na.rm = TRUE
+      ),
+      remedial_max_sd = stats::sd(
+        .data$remedial_score_max,
+        na.rm = TRUE
+      ),
+      mean_score_change = mean(
+        .data$score_change_max,
+        na.rm = TRUE
+      ),
+      sd_score_change = stats::sd(
+        .data$score_change_max,
+        na.rm = TRUE
+      )
+    )
+
+  # RQ1 pair inclusion counts
+  rq1_pair_inclusion <- rq1_dataset |>
+    dplyr::summarise(
+      n_students = dplyr::n(),
+      n_source_pairs = sum(
+        .data$pair_included_source,
+        na.rm = TRUE
+      ),
+      n_source_excluded = sum(
+        !.data$pair_included_source,
+        na.rm = TRUE
+      ),
+      n_max_pairs = sum(
+        .data$pair_included_max,
+        na.rm = TRUE
+      ),
+      n_max_excluded = sum(
+        !.data$pair_included_max,
+        na.rm = TRUE
+      )
+    )
+
+  # RQ1 trajectory frequency
+  rq1_trajectory_frequency <- frequency_table(
     rq1_dataset,
-    terminal_package
+    trajectory
   )
 
-  # RQ2 item frequency
+  # RQ1 source-score descriptive summary
+  rq1_source_numeric_summary <- numeric_summary(
+    rq1_dataset |>
+      dplyr::filter(.data$pair_included_source) |>
+      dplyr::select(
+        diagnostic_score,
+        remedial_score_source,
+        score_change_source
+      )
+  )
+
+  # RQ1 package-maximum descriptive summary
+  rq1_max_numeric_summary <- numeric_summary(
+    rq1_dataset |>
+      dplyr::filter(.data$pair_included_max) |>
+      dplyr::select(
+        diagnostic_score,
+        remedial_score_max,
+        score_change_max
+      )
+  )
+
+  # --------------------------------------------------------
+  # RQ2: Item-level summaries
+  # --------------------------------------------------------
+
   rq2_item_frequency <- frequency_table(
     rq2_dataset,
     item
   )
 
-  # RQ2 correctness frequency
   rq2_correctness_frequency <- frequency_table(
     rq2_dataset,
     correctness
   )
 
-  # RQ2 response status by package
   rq2_response_status <- rq2_dataset |>
     dplyr::count(
       .data$package,
@@ -434,8 +545,12 @@ build_descriptive_results <- function(
       dplyr::select(duration_item_seconds)
   )
 
+  # --------------------------------------------------------
   # Build research analysis results
+  # --------------------------------------------------------
+
   analysis_results <- list(
+    # RQ1
     rq1_summary = summary_statistics(rq1_dataset),
 
     rq1_numeric_summary = numeric_summary(rq1_dataset),
@@ -446,8 +561,19 @@ build_descriptive_results <- function(
       n_variables = ncol(rq1_dataset)
     ),
 
-    rq1_terminal_package_frequency = rq1_terminal_package_frequency,
+    rq1_pair_inclusion = rq1_pair_inclusion,
 
+    rq1_source_pair_summary = rq1_source_pair_summary,
+
+    rq1_max_pair_summary = rq1_max_pair_summary,
+
+    rq1_source_numeric_summary = rq1_source_numeric_summary,
+
+    rq1_max_numeric_summary = rq1_max_numeric_summary,
+
+    rq1_trajectory_frequency = rq1_trajectory_frequency,
+
+    # RQ2
     rq2_summary = summary_statistics(rq2_dataset),
 
     rq2_numeric_summary = rq2_numeric_summary,

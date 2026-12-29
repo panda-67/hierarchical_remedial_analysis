@@ -366,7 +366,8 @@ run_long_stage <- function(
     package_score_wide = adaptive_audit$package_score_wide,
     progression = adaptive_audit$progression,
     normalized_remedial = adaptive_audit$normalized_remedial,
-    diagnostic_data = diagnostic_data
+    diagnostic_data = diagnostic_data,
+    remedial_data = remedial_data
   )
 
   long_validation <- validate_long_datasets(

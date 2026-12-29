@@ -374,9 +374,55 @@ build_student_paired <- function(
   package_score_wide,
   progression,
   normalized_remedial,
-  diagnostic_data
+  diagnostic_data,
+  remedial_data
 ) {
-  # Identify actual, non-excluded responses
+  # Validate source Remedial score columns
+
+  required_remedial_columns <- c(
+    "student_id",
+    "skor"
+  )
+
+  validate_required_columns(
+    data = remedial_data,
+    required_columns = required_remedial_columns,
+    object_name = "remedial_data"
+  )
+
+  if (anyDuplicated(remedial_data$student_id)) {
+    stop("Duplicate student IDs in remedial_data.", call. = FALSE)
+  }
+
+  # Extract source Remedial score directly from Excel
+
+  remedial_score_source <- remedial_data |>
+    dplyr::transmute(
+      student_id,
+      remedial_score_source_raw = stringr::str_trim(
+        as.character(skor)
+      ),
+      remedial_score_source = readr::parse_number(
+        dplyr::na_if(
+          remedial_score_source_raw,
+          "-"
+        )
+      )
+    )
+
+  # Validate parsed source scores
+
+  if (
+    any(
+      remedial_score_source$remedial_score_source < 0 |
+        remedial_score_source$remedial_score_source > 100,
+      na.rm = TRUE
+    )
+  ) {
+    stop("Source Remedial score outside valid range (0-100).", call. = FALSE)
+  }
+
+  # Identify actual, non-excluded responses.
   # A response is actual when Correct or Incorrect.
   # Adaptive-excluded responses cannot determine terminal package.
 
@@ -389,11 +435,7 @@ build_student_paired <- function(
       package = tolower(as.character(package))
     ) |>
     dplyr::filter(
-      response_status %in%
-        c(
-          "Correct",
-          "Incorrect"
-        ),
+      response_status %in% c("Correct", "Incorrect"),
       !adaptive_exclusion
     ) |>
     dplyr::distinct(
@@ -419,10 +461,7 @@ build_student_paired <- function(
     )
 
   paired_data <- diagnostic_eligibility |>
-    dplyr::left_join(
-      package_score_wide,
-      by = "student_id"
-    ) |>
+    dplyr::left_join(package_score_wide, by = "student_id") |>
     dplyr::left_join(
       progression |>
         dplyr::select(
@@ -434,10 +473,8 @@ build_student_paired <- function(
         ),
       by = "student_id"
     ) |>
-    dplyr::left_join(
-      terminal_package,
-      by = "student_id"
-    ) |>
+    dplyr::left_join(terminal_package, by = "student_id") |>
+    dplyr::left_join(remedial_score_source, by = "student_id") |>
     dplyr::mutate(
       score_remedial_terminal = dplyr::case_when(
         package_data_issue %in% TRUE ~ NA_real_,
@@ -502,16 +539,43 @@ build_student_paired <- function(
     ) |>
     dplyr::arrange(student_id)
 
-  if (nrow(paired_data) != 468L) {
-    stop(
-      "Student paired data must contain 468 students.",
-      call. = FALSE
+  paired_data <- paired_data |>
+    dplyr::mutate(
+      score_change_source = remedial_score_source - diagnostic_score,
+
+      pair_included_source = !is.na(diagnostic_score) &
+        !is.na(remedial_score_source),
+
+      pair_exclusion_reason_source = dplyr::case_when(
+        is.na(diagnostic_score) &
+          is.na(remedial_score_source) ~
+          "Missing Diagnostic and source Remedial score",
+
+        is.na(diagnostic_score) ~
+          "Missing Diagnostic score",
+
+        is.na(remedial_score_source) ~
+          "Missing source Remedial score",
+
+        TRUE ~ NA_character_
+      )
     )
+
+  # Validate paired data structure
+
+  if (nrow(paired_data) != 468L) {
+    stop("Student paired data must contain 468 students.", call. = FALSE)
   }
 
   if (anyDuplicated(paired_data$student_id)) {
+    stop("Duplicate student IDs in paired data.", call. = FALSE)
+  }
+
+  # Validate source score coverage
+
+  if (sum(!is.na(paired_data$remedial_score_source)) == 0L) {
     stop(
-      "Duplicate student IDs in paired data.",
+      "No valid source Remedial scores were matched to students.",
       call. = FALSE
     )
   }
