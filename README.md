@@ -587,6 +587,7 @@ hierarchical_remedial_analysis/
 │   ├── analysis/
 │   │   ├── functions_analysis_common.R
 │   │   ├── functions_export_rq1.R
+│   │   ├── functions_export_rq2_rq3.R
 │   │   ├── functions_pipeline.R
 │   │   ├── functions_preparation.R
 │   │   ├── functions_rq1.R

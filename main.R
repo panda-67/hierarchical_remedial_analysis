@@ -52,6 +52,7 @@ FUNCTION_MODULES <- c(
   "R/core/functions_validation.R",
   "R/analysis/functions_analysis_common.R",
   "R/analysis/functions_export_rq1.R",
+  "R/analysis/functions_export_rq2_rq3.R",
   "R/analysis/functions_pipeline.R",
   "R/analysis/functions_pipeline_audit.R",
   "R/analysis/functions_preparation.R",
@@ -652,10 +653,7 @@ cat("--------------------------------------------------\n")
 cat("              RQ1 VISUALIZATION                    \n")
 cat("--------------------------------------------------\n")
 
-RQ1_FIGURE_DIR <- file.path(
-  DIR_FIGURES,
-  "rq1"
-)
+RQ1_FIGURE_DIR <- file.path(DIR_FIGURES, "rq1")
 
 rq1_visualization_results <- export_rq1_visualizations(
   rq1_dataset = rq1_dataset,
@@ -679,6 +677,10 @@ export_rds(
 export_rds(
   model_results$rq3,
   file.path(DIR_MODELS_RQ3, "rq3_results.rds")
+)
+
+rq2_rq3_validation_export <- export_rq2_rq3_results(
+  model_results = model_results
 )
 
 cat("\nRQ2 and RQ3 results exported.\n")
@@ -744,4 +746,19 @@ cat("  Attrition records:", nrow(analysis_attrition_log), "\n")
 cat("\n")
 cat("==================================================\n")
 cat("             DATA PIPELINE COMPLETED              \n")
+cat("==================================================\n")
+
+
+cat("\n")
+cat("==================================================\n")
+cat("             COMPOSSING FINAL REPORT              \n")
+cat("==================================================\n")
+
+rmarkdown::render(
+  "reports/report_hierarchical.Rmd",
+  output_file = "../reports/Hierarchical_Report.pdf"
+)
+
+cat("==================================================\n")
+cat("              FINAL REPORT COMPLETED              \n")
 cat("==================================================\n")
