@@ -8,9 +8,7 @@ run_rq1_descriptive <- function(rq1_dataset) {
   variables <- c(
     "diagnostic_score",
     "remedial_score_source",
-    "score_change_source",
-    "remedial_score_max",
-    "score_change_max"
+    "score_change_source"
   )
 
   dplyr::bind_rows(
@@ -39,14 +37,14 @@ run_rq1_descriptive <- function(rq1_dataset) {
 run_rq1_trajectories <- function(rq1_dataset) {
   individual <- rq1_dataset |>
     dplyr::filter(
-      pair_included_max %in% TRUE
+      pair_included_source %in% TRUE
     ) |>
     dplyr::mutate(
       trajectory = factor(
         dplyr::case_when(
-          score_change_max > 0 ~ "Naik",
-          score_change_max < 0 ~ "Turun",
-          score_change_max == 0 ~ "Tetap"
+          score_change_source > 0 ~ "Naik",
+          score_change_source < 0 ~ "Turun",
+          score_change_source == 0 ~ "Tetap"
         ),
         levels = c(
           "Naik",
@@ -76,24 +74,13 @@ run_rq1_trajectories <- function(rq1_dataset) {
 
 identify_rq1_outliers <- function(
   rq1_dataset,
-  iqr_multiplier = 1.5,
-  score_basis = c("source", "max")
+  iqr_multiplier = 1.5
 ) {
-  score_basis <- match.arg(score_basis)
-
-  if (score_basis == "source") {
-    change_variable <- "score_change_source"
-    inclusion_variable <- "pair_included_source"
-  } else {
-    change_variable <- "score_change_max"
-    inclusion_variable <- "pair_included_max"
-  }
-
   required_columns <- c(
     "student_id",
     "diagnostic_score",
-    change_variable,
-    inclusion_variable
+    "score_change_source",
+    "pair_included_source"
   )
 
   validate_required_columns(
@@ -103,7 +90,7 @@ identify_rq1_outliers <- function(
   )
 
   if (
-    length(iqr_multiplier) != 1 ||
+    length(iqr_multiplier) != 1L ||
       !is.finite(iqr_multiplier) ||
       iqr_multiplier <= 0
   ) {
@@ -115,8 +102,8 @@ identify_rq1_outliers <- function(
 
   analysis_data <- rq1_dataset |>
     dplyr::filter(
-      .data[[inclusion_variable]] %in% TRUE,
-      is.finite(.data[[change_variable]])
+      pair_included_source %in% TRUE,
+      is.finite(score_change_source)
     )
 
   if (nrow(analysis_data) < 4L) {
@@ -126,7 +113,7 @@ identify_rq1_outliers <- function(
     )
   }
 
-  differences <- analysis_data[[change_variable]]
+  differences <- analysis_data$score_change_source
 
   q1 <- stats::quantile(
     differences,
@@ -152,20 +139,19 @@ identify_rq1_outliers <- function(
       lower_fence = lower_fence,
       upper_fence = upper_fence,
       outlier_status = dplyr::case_when(
-        .data[[change_variable]] < lower_fence ~ "Lower outlier",
-        .data[[change_variable]] > upper_fence ~ "Upper outlier",
+        score_change_source < lower_fence ~ "Lower outlier",
+        score_change_source > upper_fence ~ "Upper outlier",
         TRUE ~ "Not outlier"
       ),
       is_outlier = outlier_status != "Not outlier"
     ) |>
     dplyr::arrange(
       dplyr::desc(is_outlier),
-      .data[[change_variable]]
+      score_change_source
     )
 
   outlier_summary <- tibble::tibble(
-    score_basis = score_basis,
-    variable = change_variable,
+    variable = "score_change_source",
     n = nrow(outlier_review),
     q1 = q1,
     q3 = q3,
@@ -193,21 +179,14 @@ identify_rq1_outliers <- function(
   )
 }
 
-
 # 3. Normality Test ----------------------------------------------------
 
 run_rq1_normality_test <- function(rq1_dataset) {
   x <- rq1_dataset$score_change_source
   x <- x[is.finite(x)]
 
-  if (
-    length(x) < 3L ||
-      length(x) > 5000L
-  ) {
-    stop(
-      "Shapiro-Wilk requires 3 to 5000 finite observations.",
-      call. = FALSE
-    )
+  if (length(x) < 3L || length(x) > 5000L) {
+    stop("Shapiro-Wilk requires 3 to 5000 finite observations.", call. = FALSE)
   }
 
   result <- stats::shapiro.test(x)
@@ -362,13 +341,7 @@ run_rq1_analysis <- function(rq1_dataset) {
     "diagnostic_score",
     "remedial_score_source",
     "score_change_source",
-    "pair_included_source",
-    "package_score_a",
-    "package_score_b",
-    "package_score_c",
-    "remedial_score_max",
-    "score_change_max",
-    "pair_included_max"
+    "pair_included_source"
   )
 
   validate_model_input(rq1_dataset, required_columns, "rq1_dataset")

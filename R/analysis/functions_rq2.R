@@ -37,12 +37,6 @@ prepare_rq2_model_data <- function(rq2_dataset) {
       student_id = factor(student_id),
       package = droplevels(factor(package)),
       item = factor(item),
-      package_item = interaction(
-        package,
-        item,
-        sep = "__",
-        drop = TRUE
-      ),
       correctness = as.integer(correctness)
     )
 
@@ -175,6 +169,45 @@ run_rq2_diagnostics <- function(model) {
   )
 }
 
+# MODEL CALIBRATION ------------------------------------------
+
+run_rq2_calibration <- function(model, model_data, n_bins = 10L) {
+  # Fixed-effects predictions:
+  # Random effects are set to zero.
+  predicted <- stats::predict(
+    model,
+    newdata = model_data,
+    type = "response",
+    re.form = NA,
+    allow.new.levels = TRUE
+  )
+
+  calibration_data <- tibble::tibble(
+    predicted_probability = as.numeric(predicted),
+    observed = as.integer(model_data$correctness)
+  ) |>
+    dplyr::mutate(
+      calibration_bin = dplyr::ntile(
+        predicted_probability,
+        n_bins
+      )
+    )
+
+  calibration_table <- calibration_data |>
+    dplyr::group_by(calibration_bin) |>
+    dplyr::summarise(
+      n = dplyr::n(),
+      mean_predicted = mean(predicted_probability),
+      observed_proportion = mean(observed),
+      calibration_error = observed_proportion - mean_predicted,
+      .groups = "drop"
+    ) |>
+    dplyr::mutate(
+      calibration_bin = as.integer(calibration_bin)
+    )
+
+  calibration_table
+}
 
 # PACKAGE-ADJUSTED AND LOG-DURATION SENSITIVITY -------------
 
@@ -183,16 +216,15 @@ run_rq2_sensitivity <- function(model_data) {
   # Log-transform duration predictors.
   log_data <- model_data |>
     dplyr::mutate(
-      duration_diagnostic_seconds_z = as.numeric(
-        scale(
-          log1p(duration_diagnostic_seconds)
-        )
-      ),
-      duration_item_seconds_z = as.numeric(
-        scale(
-          log1p(duration_item_seconds)
-        )
-      )
+      duration_diagnostic_seconds_z = {
+        x <- log1p(duration_diagnostic_seconds)
+        reference <- x[!duplicated(student_id)]
+        (x - mean(reference)) / stats::sd(reference)
+      },
+      duration_item_seconds_z = {
+        x <- log1p(duration_item_seconds)
+        (x - mean(x)) / stats::sd(x)
+      }
     )
 
   log_model <- fit_rq2_glmm(log_data)
@@ -206,7 +238,7 @@ run_rq2_sensitivity <- function(model_data) {
       duration_item_seconds_z +
       package +
       (1 | student_id) +
-      (1 | package_item),
+      (1 | item),
     model_data
   )
 

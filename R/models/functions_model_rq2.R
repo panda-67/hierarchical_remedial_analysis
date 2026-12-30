@@ -14,7 +14,7 @@ fit_rq2_model <- function(formula, model_data) {
 
 fit_rq2_null_model <- function(model_data) {
   fit_rq2_model(
-    correctness ~ 1 + (1 | student_id) + (1 | package_item),
+    correctness ~ 1 + (1 | student_id) + (1 | item),
     model_data
   )
 }
@@ -25,7 +25,7 @@ fit_rq2_attempt_model <- function(model_data) {
     correctness ~ diagnostic_score_z +
       duration_diagnostic_seconds_z +
       (1 | student_id) +
-      (1 | package_item),
+      (1 | item),
     model_data
   )
 }
@@ -37,7 +37,7 @@ fit_rq2_glmm <- function(model_data) {
       duration_diagnostic_seconds_z +
       duration_item_seconds_z +
       (1 | student_id) +
-      (1 | package_item),
+      (1 | item),
     model_data
   )
 }

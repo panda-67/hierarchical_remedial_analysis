@@ -63,7 +63,6 @@ parse_duration_seconds <- function(x) {
   result
 }
 
-
 # ------------------------------------------------------------
 # 2. BUILD DIAGNOSTIC LONG
 # ------------------------------------------------------------
@@ -157,7 +156,6 @@ build_diagnostic_long <- function(
   diagnostic_long
 }
 
-
 # ------------------------------------------------------------
 # 3. BUILD REMEDIAL AUXILIARY LONG
 # ------------------------------------------------------------
@@ -247,7 +245,6 @@ build_remedial_auxiliary_long <- function(remedial_data) {
   auxiliary_long
 }
 
-
 # ------------------------------------------------------------
 # 4. BUILD REMEDIAL LONG
 # ------------------------------------------------------------
@@ -272,11 +269,19 @@ build_remedial_long <- function(
       package = tolower(as.character(package))
     )
 
+  # ----------------------------------------------------------
+  # 1. Validate response keys
+  # ----------------------------------------------------------
+
+  response_keys <- c(
+    "student_id",
+    "item",
+    "package"
+  )
+
   if (
     anyDuplicated(
-      normalized_long[
-        c("student_id", "item", "package")
-      ]
+      normalized_long[response_keys]
     )
   ) {
     stop(
@@ -285,14 +290,87 @@ build_remedial_long <- function(
     )
   }
 
+  # ----------------------------------------------------------
+  # 2. Validate auxiliary keys
+  # ----------------------------------------------------------
+
+  if (
+    anyDuplicated(
+      auxiliary_long[response_keys]
+    )
+  ) {
+    stop(
+      "Duplicate student-item-package keys in auxiliary data.",
+      call. = FALSE
+    )
+  }
+
+  unmatched_auxiliary_keys <- normalized_long |>
+    dplyr::distinct(
+      student_id,
+      item,
+      package
+    ) |>
+    dplyr::anti_join(
+      auxiliary_long |>
+        dplyr::distinct(
+          student_id,
+          item,
+          package
+        ),
+      by = response_keys
+    )
+
+  if (nrow(unmatched_auxiliary_keys) > 0L) {
+    stop(
+      "Some normalized response keys have no matching auxiliary data.",
+      call. = FALSE
+    )
+  }
+
+  # ----------------------------------------------------------
+  # 3. Validate student identity coverage
+  # ----------------------------------------------------------
+
+  normalized_students <- normalized_long |>
+    dplyr::distinct(student_id)
+
+  missing_eligibility <- normalized_students |>
+    dplyr::anti_join(
+      diagnostic_eligibility |>
+        dplyr::distinct(student_id),
+      by = "student_id"
+    )
+
+  if (nrow(missing_eligibility) > 0L) {
+    stop(
+      "Some Remedial students have no Diagnostic eligibility record.",
+      call. = FALSE
+    )
+  }
+
+  missing_diagnostic_duration <- normalized_students |>
+    dplyr::anti_join(
+      diagnostic_data |>
+        dplyr::distinct(student_id),
+      by = "student_id"
+    )
+
+  if (nrow(missing_diagnostic_duration) > 0L) {
+    stop(
+      "Some Remedial students have no Diagnostic source record.",
+      call. = FALSE
+    )
+  }
+
+  # ----------------------------------------------------------
+  # 4. Join normalized responses and auxiliary data
+  # ----------------------------------------------------------
+
   remedial_long <- normalized_long |>
     dplyr::left_join(
       auxiliary_long,
-      by = c(
-        "student_id",
-        "item",
-        "package"
-      )
+      by = response_keys
     ) |>
     dplyr::left_join(
       diagnostic_eligibility |>
@@ -304,6 +382,10 @@ build_remedial_long <- function(
         ),
       by = "student_id"
     )
+
+  # ----------------------------------------------------------
+  # 5. Join Diagnostic duration
+  # ----------------------------------------------------------
 
   diagnostic_duration <- diagnostic_data |>
     dplyr::transmute(
@@ -334,6 +416,10 @@ build_remedial_long <- function(
       package
     )
 
+  # ----------------------------------------------------------
+  # 6. Validate final structure
+  # ----------------------------------------------------------
+
   if (nrow(remedial_long) != 14040L) {
     stop(
       "Remedial long data must contain 14,040 rows.",
@@ -341,20 +427,7 @@ build_remedial_long <- function(
     )
   }
 
-  if (anyNA(remedial_long$duration_item)) {
-    stop(
-      "Some remedial duration keys failed to match.",
-      call. = FALSE
-    )
-  }
-
-  if (
-    anyDuplicated(
-      remedial_long[
-        c("student_id", "item", "package")
-      ]
-    )
-  ) {
+  if (anyDuplicated(remedial_long[response_keys])) {
     stop(
       "Duplicate student-item-package keys in Remedial long data.",
       call. = FALSE
@@ -364,34 +437,31 @@ build_remedial_long <- function(
   remedial_long
 }
 
-
 # ------------------------------------------------------------
 # 5. BUILD STUDENT PAIRED DATA FOR RQ1
 # ------------------------------------------------------------
 
 build_student_paired <- function(
   diagnostic_eligibility,
-  package_score_wide,
-  progression,
-  normalized_remedial,
   diagnostic_data,
   remedial_data
 ) {
   # Validate source Remedial score columns
 
-  required_remedial_columns <- c(
-    "student_id",
-    "skor"
-  )
-
   validate_required_columns(
     data = remedial_data,
-    required_columns = required_remedial_columns,
+    required_columns = c(
+      "student_id",
+      "skor"
+    ),
     object_name = "remedial_data"
   )
 
   if (anyDuplicated(remedial_data$student_id)) {
-    stop("Duplicate student IDs in remedial_data.", call. = FALSE)
+    stop(
+      "Duplicate student IDs in remedial_data.",
+      call. = FALSE
+    )
   }
 
   # Extract source Remedial score directly from Excel
@@ -419,127 +489,19 @@ build_student_paired <- function(
       na.rm = TRUE
     )
   ) {
-    stop("Source Remedial score outside valid range (0-100).", call. = FALSE)
+    stop(
+      "Source Remedial score outside valid range (0-100).",
+      call. = FALSE
+    )
   }
 
-  # Identify actual, non-excluded responses.
-  # A response is actual when Correct or Incorrect.
-  # Adaptive-excluded responses cannot determine terminal package.
-
-  terminal_package <- normalized_remedial |>
-    dplyr::mutate(
-      item = stringr::str_remove(
-        as.character(item),
-        "^soal_"
-      ),
-      package = tolower(as.character(package))
-    ) |>
-    dplyr::filter(
-      response_status %in% c("Correct", "Incorrect"),
-      !adaptive_exclusion
-    ) |>
-    dplyr::distinct(
-      student_id,
-      package
-    ) |>
-    dplyr::mutate(
-      package_rank = match(
-        package,
-        c("a", "b", "c")
-      )
-    ) |>
-    dplyr::group_by(student_id) |>
-    dplyr::slice_max(
-      order_by = package_rank,
-      n = 1,
-      with_ties = FALSE
-    ) |>
-    dplyr::ungroup() |>
-    dplyr::transmute(
-      student_id,
-      terminal_package = toupper(package)
-    )
+  # Build paired student-level dataset
 
   paired_data <- diagnostic_eligibility |>
-    dplyr::left_join(package_score_wide, by = "student_id") |>
     dplyr::left_join(
-      progression |>
-        dplyr::select(
-          student_id,
-          progression_valid,
-          progression_issue,
-          package_data_issue,
-          participation_status
-        ),
+      remedial_score_source,
       by = "student_id"
     ) |>
-    dplyr::left_join(terminal_package, by = "student_id") |>
-    dplyr::left_join(remedial_score_source, by = "student_id") |>
-    dplyr::mutate(
-      score_remedial_terminal = dplyr::case_when(
-        package_data_issue %in% TRUE ~ NA_real_,
-        terminal_package == "A" ~ package_score_a,
-        terminal_package == "B" ~ package_score_b,
-        terminal_package == "C" ~ package_score_c,
-        TRUE ~ NA_real_
-      ),
-      n_correct_terminal = dplyr::case_when(
-        terminal_package == "A" ~ n_correct_a,
-        terminal_package == "B" ~ n_correct_b,
-        terminal_package == "C" ~ n_correct_c,
-        TRUE ~ NA_integer_
-      ),
-      n_answered_terminal = dplyr::case_when(
-        terminal_package == "A" ~ n_answered_a,
-        terminal_package == "B" ~ n_answered_b,
-        terminal_package == "C" ~ n_answered_c,
-        TRUE ~ NA_integer_
-      ),
-      n_unanswered_terminal = dplyr::case_when(
-        terminal_package == "A" ~ n_unanswered_a,
-        terminal_package == "B" ~ n_unanswered_b,
-        terminal_package == "C" ~ n_unanswered_c,
-        TRUE ~ NA_integer_
-      ),
-      score_is_provisional_terminal = dplyr::case_when(
-        terminal_package == "A" ~ score_is_provisional_a,
-        terminal_package == "B" ~ score_is_provisional_b,
-        terminal_package == "C" ~ score_is_provisional_c,
-        TRUE ~ NA
-      ),
-      score_change = score_remedial_terminal -
-        diagnostic_score,
-      pair_included = !is.na(diagnostic_score) &
-        !is.na(score_remedial_terminal),
-      pair_exclusion_reason = dplyr::case_when(
-        is.na(diagnostic_score) &
-          is.na(score_remedial_terminal) ~
-          "Missing Diagnostic and Remedial score",
-        is.na(diagnostic_score) ~
-          "Missing Diagnostic score",
-        is.na(score_remedial_terminal) ~
-          "No valid terminal Remedial package score",
-        TRUE ~ NA_character_
-      )
-    )
-
-  diagnostic_duration <- diagnostic_data |>
-    dplyr::transmute(
-      student_id,
-      duration_diagnostic_raw = durasi_pengerjaan,
-      duration_diagnostic_seconds = parse_duration_seconds(
-        durasi_pengerjaan
-      )
-    )
-
-  paired_data <- paired_data |>
-    dplyr::left_join(
-      diagnostic_duration,
-      by = "student_id"
-    ) |>
-    dplyr::arrange(student_id)
-
-  paired_data <- paired_data |>
     dplyr::mutate(
       score_change_source = remedial_score_source - diagnostic_score,
 
@@ -558,17 +520,48 @@ build_student_paired <- function(
           "Missing source Remedial score",
 
         TRUE ~ NA_character_
+      ),
+
+      trajectory_source = dplyr::case_when(
+        is.na(score_change_source) ~ NA_character_,
+        score_change_source > 0 ~ "Naik",
+        score_change_source == 0 ~ "Tetap",
+        score_change_source < 0 ~ "Turun"
       )
     )
+
+  # Attach Diagnostic duration
+
+  diagnostic_duration <- diagnostic_data |>
+    dplyr::transmute(
+      student_id,
+      duration_diagnostic_raw = durasi_pengerjaan,
+      duration_diagnostic_seconds = parse_duration_seconds(
+        durasi_pengerjaan
+      )
+    )
+
+  paired_data <- paired_data |>
+    dplyr::left_join(
+      diagnostic_duration,
+      by = "student_id"
+    ) |>
+    dplyr::arrange(student_id)
 
   # Validate paired data structure
 
   if (nrow(paired_data) != 468L) {
-    stop("Student paired data must contain 468 students.", call. = FALSE)
+    stop(
+      "Student paired data must contain 468 students.",
+      call. = FALSE
+    )
   }
 
   if (anyDuplicated(paired_data$student_id)) {
-    stop("Duplicate student IDs in paired data.", call. = FALSE)
+    stop(
+      "Duplicate student IDs in paired data.",
+      call. = FALSE
+    )
   }
 
   # Validate source score coverage
@@ -580,9 +573,26 @@ build_student_paired <- function(
     )
   }
 
+  # Validate paired score calculation
+
+  expected_score_change <-
+    paired_data$remedial_score_source -
+    paired_data$diagnostic_score
+
+  if (
+    !isTRUE(all.equal(
+      paired_data$score_change_source,
+      expected_score_change
+    ))
+  ) {
+    stop(
+      "Source Remedial score change calculation is inconsistent.",
+      call. = FALSE
+    )
+  }
+
   paired_data
 }
-
 
 # ------------------------------------------------------------
 # 6. VALIDATE LONG DATASETS

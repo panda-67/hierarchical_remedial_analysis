@@ -210,76 +210,146 @@ run_adaptive_audit_stage <- function(
     kkm = KKM
   )
 
-  # Validate anomalous progression cases
-  expected_anomaly_ids <- c(
-    "STU_0021",
-    "STU_0027",
-    "STU_0028",
-    "STU_0029",
-    "STU_0087",
-    "STU_0098",
-    "STU_0129",
-    "STU_0188",
-    "STU_0226",
-    "STU_0246",
-    "STU_0254"
-  )
+  # ----------------------------------------------------------
+  # 1. Validate item-level adaptive routing
+  # ----------------------------------------------------------
 
-  observed_anomaly_ids <- sort(unique(
-    adaptive_audit$anomaly_audit$student_id
-  ))
+  if (
+    nrow(adaptive_audit$item_audit) !=
+      dplyr::n_distinct(
+        adaptive_audit$item_audit[c("student_id", "item")]
+      )
+  ) {
+    stop(
+      "Item-level adaptive audit contains duplicate student-item records.",
+      call. = FALSE
+    )
+  }
+
+  unexpected_items <- adaptive_audit$item_audit |>
+    dplyr::filter(
+      route_status == "Unexpected response"
+    )
+
+  expected_missing_items <- adaptive_audit$item_audit |>
+    dplyr::filter(
+      route_status == "Expected response missing"
+    )
+
+  if (nrow(unexpected_items) != 4L) {
+    stop(
+      "Unexpected number of item-level routing anomalies.",
+      call. = FALSE
+    )
+  }
+
+  if (nrow(expected_missing_items) != 50L) {
+    stop(
+      "Unexpected number of expected-but-missing item responses.",
+      call. = FALSE
+    )
+  }
+
+  # ----------------------------------------------------------
+  # 2. Validate adaptive exclusions
+  # ----------------------------------------------------------
+
+  if (nrow(adaptive_audit$anomaly_audit) != nrow(unexpected_items)) {
+    stop(
+      "Anomaly audit does not match item-level routing anomalies.",
+      call. = FALSE
+    )
+  }
+
+  if (
+    sum(
+      adaptive_audit$normalized_remedial$adaptive_exclusion,
+      na.rm = TRUE
+    ) !=
+      8L
+  ) {
+    stop(
+      "Unexpected number of adaptively excluded response records.",
+      call. = FALSE
+    )
+  }
+
+  if (adaptive_audit$attrition_log$observations_excluded[1] != 8L) {
+    stop(
+      "Unexpected number of excluded remedial observations.",
+      call. = FALSE
+    )
+  }
+
+  if (
+    adaptive_audit$transformation_log$affected_answered_observations[1] != 8L
+  ) {
+    stop(
+      "Adaptive transformation log does not match excluded observations.",
+      call. = FALSE
+    )
+  }
+
+  # ----------------------------------------------------------
+  # 3. Validate analysis inclusion
+  # ----------------------------------------------------------
+
+  expected_analysis_included <- (!adaptive_audit$normalized_remedial$adaptive_exclusion &
+    adaptive_audit$normalized_remedial$response_status %in%
+      c("Correct", "Incorrect"))
 
   if (
     !identical(
-      observed_anomaly_ids,
-      sort(expected_anomaly_ids)
+      adaptive_audit$normalized_remedial$analysis_included,
+      expected_analysis_included
     )
   ) {
-    stop("Adaptive progression anomaly IDs do not match expected records.")
+    stop(
+      "Analysis inclusion flags do not follow adaptive routing rules.",
+      call. = FALSE
+    )
   }
 
-  if (nrow(adaptive_audit$anomaly_audit) != 11L) {
-    stop("Unexpected number of adaptive progression anomalies.")
-  }
+  # ----------------------------------------------------------
+  # 4. Validate raw response preservation
+  # ----------------------------------------------------------
 
-  if (nrow(adaptive_audit$transformation_log) != 1L) {
-    stop("Unexpected transformation log structure.")
-  }
-
-  if (adaptive_audit$transformation_log$affected_cells[1] != 220L) {
-    stop("Unexpected number of affected package cells.")
-  }
-
-  if (nrow(adaptive_audit$attrition_log) != 1L) {
-    stop("Unexpected attrition log structure.")
-  }
-
-  if (adaptive_audit$attrition_log$observations_excluded[1] != 26L) {
-    stop("Unexpected number of excluded remedial observations.")
-  }
-
-  # Ensure raw responses remain preserved
   if (
     !isTRUE(all.equal(
       adaptive_audit$normalized_remedial$correctness_raw,
       adaptive_audit$normalized_remedial$correctness
     ))
   ) {
-    stop("Raw remedial response values were not preserved.")
+    stop("Raw remedial response values were not preserved.", call. = FALSE)
   }
 
-  # Save audit artifacts
-  dir.create(
-    DIR_INTERIM,
-    recursive = TRUE,
-    showWarnings = FALSE
-  )
+  # ----------------------------------------------------------
+  # 5. Validate transformation and attrition logs
+  # ----------------------------------------------------------
 
-  dir.create(
-    DIR_PROCESSED,
-    recursive = TRUE,
-    showWarnings = FALSE
-  )
+  if (nrow(adaptive_audit$transformation_log) != 1L) {
+    stop("Unexpected transformation log structure.", call. = FALSE)
+  }
+
+  if (nrow(adaptive_audit$attrition_log) != 1L) {
+    stop("Unexpected attrition log structure.", call. = FALSE)
+  }
+
+  if (
+    adaptive_audit$attrition_log$observations_before[1] -
+      adaptive_audit$attrition_log$observations_after[1] !=
+      adaptive_audit$attrition_log$observations_excluded[1]
+  ) {
+    stop("Adaptive attrition reconciliation failed.", call. = FALSE)
+  }
+
+  # ----------------------------------------------------------
+  # 6. Save audit artifacts
+  # ----------------------------------------------------------
+
+  dir.create(DIR_INTERIM, recursive = TRUE, showWarnings = FALSE)
+
+  dir.create(DIR_PROCESSED, recursive = TRUE, showWarnings = FALSE)
 
   saveRDS(
     adaptive_audit,
@@ -301,7 +371,7 @@ run_adaptive_audit_stage <- function(
     file.path(DIR_INTERIM, "data_attrition_log.rds")
   )
 
-  cat("Adaptive audit validation: PASSED\n")
+  cat("Adaptive item-level audit validation: PASSED\n")
 
   adaptive_audit
 }
@@ -363,9 +433,6 @@ run_long_stage <- function(
 
   student_paired <- build_student_paired(
     diagnostic_eligibility = adaptive_audit$eligibility,
-    package_score_wide = adaptive_audit$package_score_wide,
-    progression = adaptive_audit$progression,
-    normalized_remedial = adaptive_audit$normalized_remedial,
     diagnostic_data = diagnostic_data,
     remedial_data = remedial_data
   )
