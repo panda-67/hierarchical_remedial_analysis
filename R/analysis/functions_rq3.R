@@ -33,7 +33,7 @@ run_rq3_analysis <- function(
     # Random-effect variances from the learning model.
     variance_components = calculate_rq3_variance_components(model),
 
-    # ICCs for student and package-item random intercepts.
+    # ICCs for student and item random intercepts.
     icc = calculate_rq3_icc(model),
 
     # Full latent-scale partition, including logistic residual.

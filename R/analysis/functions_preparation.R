@@ -37,10 +37,7 @@ prepare_rq1_dataset <- function(student_paired) {
     "diagnostic_score",
     "remedial_score_source",
     "remedial_score_source_raw",
-    "package_score_a",
-    "package_score_b",
-    "package_score_c",
-    "progression_valid"
+    "trajectory_source"
   )
 
   validate_required_columns(
@@ -53,8 +50,6 @@ prepare_rq1_dataset <- function(student_paired) {
     stop("Duplicate student_id in student_paired.")
   }
 
-  # Validate source Remedial scores
-
   if (
     any(
       student_paired$remedial_score_source < 0 |
@@ -65,110 +60,37 @@ prepare_rq1_dataset <- function(student_paired) {
     stop("Source Remedial score outside valid range.")
   }
 
-  # Preserve original package scores.
-  # Only invalidate scores from packages reached after
-  # an invalid adaptive progression.
-
   rq1_dataset <- student_paired |>
     dplyr::mutate(
-      package_score_a_valid = package_score_a,
-
-      package_score_b_valid = dplyr::if_else(
-        progression_valid %in% FALSE,
-        NA_real_,
-        as.numeric(package_score_b)
-      ),
-
-      package_score_c_valid = dplyr::if_else(
-        progression_valid %in% FALSE,
-        NA_real_,
-        as.numeric(package_score_c)
-      ),
-
-      # Maximum valid package score
-
-      remedial_score_max = do.call(
-        pmax,
-        c(
-          list(
-            package_score_a_valid,
-            package_score_b_valid,
-            package_score_c_valid
-          ),
-          list(na.rm = TRUE)
-        )
-      ),
-
-      remedial_score_max = dplyr::if_else(
-        is.infinite(remedial_score_max),
-        NA_real_,
-        remedial_score_max
-      ),
-
-      score_change_max = remedial_score_max -
-        diagnostic_score,
-
-      trajectory = dplyr::case_when(
-        is.na(score_change_max) ~ NA_character_,
-        score_change_max > 0 ~ "Naik",
-        score_change_max == 0 ~ "Tetap",
-        score_change_max < 0 ~ "Turun"
-      ),
-
-      pair_included_max = (!is.na(diagnostic_score) &
-        !is.na(remedial_score_max) &
-        !is.na(score_change_max)),
-
-      pair_exclusion_reason_max = dplyr::case_when(
-        is.na(diagnostic_score) ~
-          "Missing Diagnostic score",
-        is.na(remedial_score_max) ~
-          "No valid Remedial package score",
-        TRUE ~ NA_character_
-      ),
-
-      # Primary Diagnostic-Remedial comparison:
-      # source scores taken directly from Excel files.
-
       score_change_source = remedial_score_source - diagnostic_score,
 
-      pair_included_source = (!is.na(diagnostic_score) &
+      pair_included_source = !is.na(diagnostic_score) &
         !is.na(remedial_score_source) &
-        !is.na(score_change_source)),
+        !is.na(score_change_source),
 
       pair_exclusion_reason_source = dplyr::case_when(
         is.na(diagnostic_score) &
           is.na(remedial_score_source) ~
           "Missing Diagnostic and source Remedial score",
+
         is.na(diagnostic_score) ~
           "Missing Diagnostic score",
+
         is.na(remedial_score_source) ~
           "Missing source Remedial score",
+
         TRUE ~ NA_character_
       )
     ) |>
     dplyr::transmute(
       student_id,
       diagnostic_score,
-
       remedial_score_source_raw,
       remedial_score_source,
       score_change_source,
       pair_included_source,
       pair_exclusion_reason_source,
-
-      package_score_a,
-      package_score_b,
-      package_score_c,
-      package_score_a_valid,
-      package_score_b_valid,
-      package_score_c_valid,
-      remedial_score_max,
-      score_change_max,
-      trajectory,
-      progression_valid,
-      pair_included_max,
-      pair_exclusion_reason_max
+      trajectory_source
     )
 
   if (nrow(rq1_dataset) == 0L) {
@@ -179,76 +101,31 @@ prepare_rq1_dataset <- function(student_paired) {
     stop("Duplicate student_id in RQ1 dataset.")
   }
 
-  # Validate maximum score change
-
-  expected_change_max <- (rq1_dataset$remedial_score_max -
+  expected_change <- (rq1_dataset$remedial_score_source -
     rq1_dataset$diagnostic_score)
 
-  valid_max <- !is.na(expected_change_max)
+  valid_pairs <- !is.na(expected_change)
 
   if (
     !isTRUE(all.equal(
-      rq1_dataset$score_change_max[valid_max],
-      expected_change_max[valid_max],
+      rq1_dataset$score_change_source[valid_pairs],
+      expected_change[valid_pairs],
       tolerance = 1e-10
     ))
   ) {
-    stop("Invalid score_change_max calculation.")
-  }
-
-  # Validate source score change
-
-  expected_change_source <- (rq1_dataset$remedial_score_source -
-    rq1_dataset$diagnostic_score)
-
-  valid_source <- !is.na(expected_change_source)
-
-  if (
-    !isTRUE(all.equal(
-      rq1_dataset$score_change_source[valid_source],
-      expected_change_source[valid_source],
-      tolerance = 1e-10
-    ))
-  ) {
-    stop("Invalid score_change_source calculation.")
-  }
-
-  # Validate score ranges
-
-  if (
-    any(
-      rq1_dataset$remedial_score_max < 0 |
-        rq1_dataset$remedial_score_max > 100,
-      na.rm = TRUE
-    )
-  ) {
-    stop("Remedial maximum score outside valid range.")
-  }
-
-  if (
-    any(
-      rq1_dataset$remedial_score_source < 0 |
-        rq1_dataset$remedial_score_source > 100,
-      na.rm = TRUE
-    )
-  ) {
-    stop("Source Remedial score outside valid range.")
+    stop("Invalid source score change calculation.")
   }
 
   rq1_dataset
 }
 
-
 prepare_rq1_visualization_data <- function(rq1_dataset) {
   required_columns <- c(
     "student_id",
     "diagnostic_score",
-    "package_score_a_valid",
-    "package_score_b_valid",
-    "package_score_c_valid",
-    "remedial_score_max",
-    "score_change_max",
-    "pair_included_max"
+    "remedial_score_source",
+    "score_change_source",
+    "pair_included_source"
   )
 
   validate_required_columns(
@@ -264,22 +141,20 @@ prepare_rq1_visualization_data <- function(rq1_dataset) {
     )
   }
 
-  # 1. Diagnostic versus maximum Remedial score ---------------------------
-
   comparison_data <- rq1_dataset |>
     dplyr::filter(
-      pair_included_max %in% TRUE
+      pair_included_source %in% TRUE
     ) |>
     dplyr::transmute(
       student_id,
       diagnostic_score,
-      remedial_score_max,
-      score_change_max
+      remedial_score_source,
+      score_change_source
     )
 
-  if (nrow(comparison_data) == 0) {
+  if (nrow(comparison_data) == 0L) {
     stop(
-      "No valid paired observations are available for RQ1 comparison.",
+      "No valid paired observations are available for RQ1.",
       call. = FALSE
     )
   }
@@ -288,7 +163,7 @@ prepare_rq1_visualization_data <- function(rq1_dataset) {
     tidyr::pivot_longer(
       cols = c(
         diagnostic_score,
-        remedial_score_max
+        remedial_score_source
       ),
       names_to = "assessment",
       values_to = "score"
@@ -298,11 +173,11 @@ prepare_rq1_visualization_data <- function(rq1_dataset) {
         assessment,
         levels = c(
           "diagnostic_score",
-          "remedial_score_max"
+          "remedial_score_source"
         ),
         labels = c(
           "Diagnostic",
-          "Maximum Remedial"
+          "Remedial"
         )
       )
     )
@@ -310,105 +185,29 @@ prepare_rq1_visualization_data <- function(rq1_dataset) {
   comparison_summary <- comparison_long |>
     dplyr::group_by(assessment) |>
     dplyr::summarise(
-      n = sum(!is.na(score)),
-      mean = mean(score, na.rm = TRUE),
-      sd = stats::sd(score, na.rm = TRUE),
-      se = sd / sqrt(n),
-      ci_low = mean -
-        stats::qt(
-          0.975,
-          df = n - 1
-        ) *
-          se,
-      ci_high = mean +
-        stats::qt(
-          0.975,
-          df = n - 1
-        ) *
-          se,
-      .groups = "drop"
-    )
-
-  # 2. Diagnostic -> Package A -> B -> C -------------------------------
-
-  trajectory_long <- rq1_dataset |>
-    dplyr::select(
-      student_id,
-      diagnostic_score,
-      package_score_a_valid,
-      package_score_b_valid,
-      package_score_c_valid
-    ) |>
-    tidyr::pivot_longer(
-      cols = c(
-        diagnostic_score,
-        package_score_a_valid,
-        package_score_b_valid,
-        package_score_c_valid
-      ),
-      names_to = "stage",
-      values_to = "score"
-    ) |>
-    dplyr::mutate(
-      stage = dplyr::recode(
-        stage,
-        diagnostic_score = "Diagnostic",
-        package_score_a_valid = "Package A",
-        package_score_b_valid = "Package B",
-        package_score_c_valid = "Package C"
-      ),
-      stage = factor(
-        stage,
-        levels = c(
-          "Diagnostic",
-          "Package A",
-          "Package B",
-          "Package C"
-        ),
-        ordered = TRUE
-      )
-    ) |>
-    dplyr::filter(
-      !is.na(score)
-    )
-
-  trajectory_summary <- trajectory_long |>
-    dplyr::group_by(stage) |>
-    dplyr::summarise(
       n = dplyr::n(),
       mean = mean(score),
       sd = stats::sd(score),
       se = sd / sqrt(n),
-      ci_low = if (n > 1) {
-        mean - stats::qt(0.975, df = n - 1) * se
-      } else {
-        NA_real_
-      },
-      ci_high = if (n > 1) {
-        mean + stats::qt(0.975, df = n - 1) * se
-      } else {
-        NA_real_
-      },
+      ci_low = mean -
+        stats::qt(0.975, df = n - 1) * se,
+      ci_high = mean +
+        stats::qt(0.975, df = n - 1) * se,
       .groups = "drop"
     )
 
-  # 3. Validation ---------------------------------------------------------
-
-  if (
-    any(
-      trajectory_long$score < 0 |
-        trajectory_long$score > 100
-    )
-  ) {
+  if (any(comparison_long$score < 0 | comparison_long$score > 100)) {
     stop(
-      "Trajectory scores contain values outside the 0-100 range.",
+      "RQ1 scores contain values outside the 0-100 range.",
       call. = FALSE
     )
   }
 
-  if (nrow(comparison_data) != sum(rq1_dataset$pair_included_max %in% TRUE)) {
+  if (
+    nrow(comparison_data) != sum(rq1_dataset$pair_included_source %in% TRUE)
+  ) {
     stop(
-      "Comparison dataset size does not match pair_included_max.",
+      "RQ1 comparison size does not match valid source pairs.",
       call. = FALSE
     )
   }
@@ -416,12 +215,9 @@ prepare_rq1_visualization_data <- function(rq1_dataset) {
   list(
     comparison = comparison_data,
     comparison_long = comparison_long,
-    comparison_summary = comparison_summary,
-    trajectory_long = trajectory_long,
-    trajectory_summary = trajectory_summary
+    comparison_summary = comparison_summary
   )
 }
-
 
 # 3. RQ2 : Item-Level GLMM Dataset -----------------------------------------
 
@@ -543,56 +339,45 @@ build_analysis_attrition_log <- function(
 
   rq1_input_n <- nrow(student_paired)
 
-  rq1_max_available <- sum(!is.na(rq1_dataset$remedial_score_max))
+  rq1_available_n <- sum(!is.na(rq1_dataset$remedial_score_source))
 
-  rq1_final_n <- sum(rq1_dataset$pair_included_max %in% TRUE)
+  rq1_final_n <- sum(rq1_dataset$pair_included_source %in% TRUE)
 
   rq1_log <- tibble::tibble(
     RQ = "RQ1",
     stage = c(
       "input",
-      "maximum_score_derivation",
+      "source_score_available",
       "paired_comparison",
       "final_dataset"
     ),
     reason = c(
       "All students in student_paired",
-      "Maximum of valid Remedial package scores",
-      "Valid Diagnostic and maximum Remedial score pair",
+      "Source Remedial score available from Excel skor column",
+      "Valid Diagnostic and source Remedial score pair",
       "Final RQ1 paired analysis dataset"
     ),
     n_observations = c(
       rq1_input_n,
-      rq1_max_available,
+      rq1_available_n,
       rq1_final_n,
       rq1_final_n
     )
   )
 
   rq1_exclusion_detail <- rq1_dataset |>
-    dplyr::filter(!(.data$pair_included_max %in% TRUE)) |>
+    dplyr::filter(
+      !(.data$pair_included_source %in% TRUE)
+    ) |>
     dplyr::count(
-      .data$pair_exclusion_reason_max,
+      .data$pair_exclusion_reason_source,
       name = "n_observations"
     ) |>
     dplyr::transmute(
       RQ = "RQ1",
       stage = "exclusion_reason",
-      reason = .data$pair_exclusion_reason_max,
+      reason = .data$pair_exclusion_reason_source,
       n_observations = .data$n_observations
-    )
-
-  rq1_progression_detail <- student_paired |>
-    dplyr::filter(.data$progression_valid %in% FALSE) |>
-    dplyr::transmute(
-      RQ = "RQ1",
-      stage = "invalid_progression",
-      reason = paste0(
-        "Package B/C scores excluded from maximum; ",
-        "Package A retained. Student: ",
-        .data$student_id
-      ),
-      n_observations = 1L
     )
 
   # RQ2 ---------------------------------------------------------------
@@ -683,70 +468,13 @@ build_analysis_attrition_log <- function(
   dplyr::bind_rows(
     rq1_log,
     rq1_exclusion_detail,
-    rq1_progression_detail,
     rq2_log,
     rq2_exclusion_detail,
     rq2_missing_duration_detail
   )
 }
 
-# 5. buald remedial max log
-
-build_rq1_max_transformation_log <- function(
-  student_paired,
-  rq1_dataset
-) {
-  invalid_progression <- student_paired |>
-    dplyr::filter(
-      progression_valid %in% FALSE
-    )
-
-  invalid_package_cells <- sum(
-    !is.na(invalid_progression$package_score_b)
-  ) +
-    sum(
-      !is.na(invalid_progression$package_score_c)
-    )
-
-  tibble::tibble(
-    transformation_id = "TR_RQ1_001",
-    dataset = "rq1_dataset",
-    transformation = "Derive maximum valid Remedial package score",
-    rule = paste(
-      "Maximum of valid Package A, B, and C scores;",
-      "ignore unavailable scores;",
-      "exclude Package B/C after invalid progression."
-    ),
-    source_variables = paste(
-      "package_score_a,",
-      "package_score_b,",
-      "package_score_c"
-    ),
-    output_variables = paste(
-      "remedial_score_max,",
-      "score_change_max"
-    ),
-    method = "Row-wise maximum with NA ignored",
-    source_rows = nrow(student_paired),
-    output_rows = nrow(rq1_dataset),
-    successful_max_derivations = sum(
-      !is.na(rq1_dataset$remedial_score_max)
-    ),
-    students_without_valid_package_score = sum(
-      is.na(rq1_dataset$remedial_score_max)
-    ),
-    invalid_progression_students = nrow(
-      invalid_progression
-    ),
-    invalid_package_scores_excluded = invalid_package_cells,
-    original_scores_preserved = TRUE,
-    affected_student_ids = list(
-      invalid_progression$student_id
-    )
-  )
-}
-
-# 6. Main Analysis Preparation ---------------------------------------------
+# 5. Main Analysis Preparation ---------------------------------------------
 
 prepare_analysis_datasets <- function(
   student_paired,
@@ -757,12 +485,6 @@ prepare_analysis_datasets <- function(
   rq1_dataset <- prepare_rq1_dataset(
     student_paired = student_paired
   )
-
-  rq1_max_transformation_log <-
-    build_rq1_max_transformation_log(
-      student_paired = student_paired,
-      rq1_dataset = rq1_dataset
-    )
 
   message("\nPreparing RQ2 analysis dataset...")
 
@@ -780,18 +502,18 @@ prepare_analysis_datasets <- function(
   message("\nAnalysis dataset preparation completed.")
 
   message(
-    "RQ1 maximum scores available: ",
-    sum(!is.na(rq1_dataset$remedial_score_max))
-  )
-
-  message(
     "RQ1 source score pairs: ",
     sum(rq1_dataset$pair_included_source, na.rm = TRUE)
   )
 
   message(
-    "RQ1 package maximum pairs: ",
-    sum(rq1_dataset$pair_included_max, na.rm = TRUE)
+    "RQ1 source score available: ",
+    sum(!is.na(rq1_dataset$remedial_score_source))
+  )
+
+  message(
+    "RQ1 source score pairs: ",
+    sum(rq1_dataset$pair_included_source, na.rm = TRUE)
   )
 
   message("RQ1 dataset observations: ", nrow(rq1_dataset))
@@ -803,11 +525,9 @@ prepare_analysis_datasets <- function(
   list(
     rq1_dataset = rq1_dataset,
     rq2_dataset = rq2_dataset,
-    rq1_max_transformation_log = rq1_max_transformation_log,
     attrition_log = attrition_log
   )
 }
-
 
 ############################################################
 # FUNCTIONS: ANALYSIS DATASET VALIDATION
@@ -823,39 +543,22 @@ validate_exported_dataset <- function(
 ) {
   # Validate source
   if (!is.data.frame(source)) {
-    stop(
-      dataset_name,
-      ": Source must be a data frame.",
-      call. = FALSE
-    )
+    stop(dataset_name, ": Source must be a data frame.", call. = FALSE)
   }
 
   # Validate file existence
   if (!file.exists(rds_path)) {
-    stop(
-      dataset_name,
-      ": RDS file does not exist: ",
-      rds_path,
-      call. = FALSE
-    )
+    stop(dataset_name, ": RDS file does not exist: ", rds_path, call. = FALSE)
   }
 
   if (!file.exists(csv_path)) {
-    stop(
-      dataset_name,
-      ": CSV file does not exist: ",
-      csv_path,
-      call. = FALSE
-    )
+    stop(dataset_name, ": CSV file does not exist: ", csv_path, call. = FALSE)
   }
 
   # Read exported files
   rds_data <- readRDS(rds_path)
 
-  csv_data <- readr::read_csv(
-    csv_path,
-    show_col_types = FALSE
-  )
+  csv_data <- readr::read_csv(csv_path, show_col_types = FALSE)
 
   # Validate RDS content
   if (!identical(source, rds_data)) {
@@ -940,7 +643,7 @@ validate_analysis_exports <- function(
   )
 
   # Expected dataset row counts
-  expected_rows <- c(rq1 = 468L, rq2 = 5299L, attrition = 29L)
+  expected_rows <- c(rq1 = 468L, rq2 = 5325L, attrition = 18L)
 
   observed_rows <- stats::setNames(
     validation_results$observations,
@@ -960,27 +663,15 @@ validate_analysis_exports <- function(
   }
 
   # Expected RQ1 analysis pair counts
-  expected_rq1_pairs <- c(source = 233L, maximum = 308L)
+  expected_rq1_pairs <- c(source = 233L)
 
   observed_rq1_pairs <- c(
-    source = sum(
-      rq1_dataset$pair_included_source,
-      na.rm = TRUE
-    ),
-    maximum = sum(
-      rq1_dataset$pair_included_max,
-      na.rm = TRUE
-    )
+    source = sum(rq1_dataset$pair_included_source, na.rm = TRUE)
   )
 
-  if (
-    !identical(
-      as.integer(observed_rq1_pairs),
-      unname(expected_rq1_pairs)
-    )
-  ) {
+  if (!identical(as.integer(observed_rq1_pairs), unname(expected_rq1_pairs))) {
     stop(
-      "RQ1 paired observation counts do not match expectations.",
+      "RQ1 source paired observation count does not match expectations.",
       call. = FALSE
     )
   }

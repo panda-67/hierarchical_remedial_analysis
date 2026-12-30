@@ -12,7 +12,6 @@ summary_statistics <- function(data) {
   skimr::skim(data)
 }
 
-
 # Numeric summary ---------------------------------------------------------
 
 numeric_summary <- function(data) {
@@ -56,7 +55,6 @@ numeric_summary <- function(data) {
     }
   )
 }
-
 
 # Frequency table ---------------------------------------------------------
 
@@ -102,7 +100,6 @@ frequency_table <- function(data, variable) {
   )
 }
 
-
 # Summarize excluded student records without exposing personal data.
 
 .statistics_exclusion_summary <- function(data) {
@@ -122,13 +119,11 @@ frequency_table <- function(data, variable) {
     )
 }
 
-
 # Summarize student identity matching.
 
 .statistics_identity_summary <- function(student_matching) {
   student_matching$summary
 }
-
 
 # Summarize the number of students in the registry.
 
@@ -144,26 +139,17 @@ frequency_table <- function(data, variable) {
   )
 }
 
-
 # Summarize adaptive progression anomalies.
-
 .statistics_anomaly_summary <- function(anomaly_audit) {
   tibble::tibble(
-    n_anomalous_students = dplyr::n_distinct(
-      anomaly_audit$student_id
-    ),
     n_anomaly_records = nrow(anomaly_audit),
-    n_mismatched_package_b = sum(
-      anomaly_audit$mismatch_b,
-      na.rm = TRUE
-    ),
-    n_mismatched_package_c = sum(
-      anomaly_audit$mismatch_c,
-      na.rm = TRUE
-    )
+    n_anomalous_students = if (nrow(anomaly_audit) > 0L) {
+      dplyr::n_distinct(anomaly_audit$student_id)
+    } else {
+      0L
+    }
   )
 }
-
 
 # Summarize response inclusion and exclusion.
 
@@ -180,7 +166,6 @@ frequency_table <- function(data, variable) {
         100
     )
 }
-
 
 ############################################################
 # MAIN DESCRIPTIVE RESULTS BUILDER
@@ -271,7 +256,6 @@ build_descriptive_results <- function(
   ##########################################################
   # 4. ADAPTIVE PROGRESSION AUDIT
   ##########################################################
-
   adaptive_results <- list(
     diagnostic_eligibility = adaptive_audit$eligibility |>
       dplyr::count(
@@ -281,32 +265,8 @@ build_descriptive_results <- function(
         name = "n_students"
       ),
 
-    package_status = adaptive_audit$package_score_long |>
-      dplyr::count(
-        .data$package,
-        .data$package_status,
-        .drop = FALSE,
-        name = "n_students"
-      ),
-
-    package_pass_status = adaptive_audit$package_score_long |>
-      dplyr::count(
-        .data$package,
-        .data$package_pass,
-        .drop = FALSE,
-        name = "n_students"
-      ),
-
-    package_scores = adaptive_audit$package_score_long,
-
-    progression_status = adaptive_audit$progression |>
-      dplyr::count(
-        .data$participation_status,
-        sort = TRUE,
-        name = "n_students"
-      ),
-
-    progression_details = adaptive_audit$progression,
+    item_route_status = adaptive_audit$item_audit |>
+      dplyr::count(.data$route_status, sort = TRUE, name = "n_observations"),
 
     response_inclusion = .statistics_response_inclusion(
       adaptive_audit$normalized_remedial
@@ -367,93 +327,33 @@ build_descriptive_results <- function(
 
   # Source-score pairs: primary RQ1 comparison
   rq1_source_pair_summary <- rq1_dataset |>
-    dplyr::filter(.data$pair_included_source) |>
+    dplyr::filter(.data$pair_included_source %in% TRUE) |>
     dplyr::summarise(
       n_pairs = dplyr::n(),
-      diagnostic_mean = mean(
-        .data$diagnostic_score,
-        na.rm = TRUE
-      ),
-      diagnostic_sd = stats::sd(
-        .data$diagnostic_score,
-        na.rm = TRUE
-      ),
-      remedial_mean = mean(
-        .data$remedial_score_source,
-        na.rm = TRUE
-      ),
-      remedial_sd = stats::sd(
-        .data$remedial_score_source,
-        na.rm = TRUE
-      ),
-      mean_score_change = mean(
-        .data$score_change_source,
-        na.rm = TRUE
-      ),
-      sd_score_change = stats::sd(
-        .data$score_change_source,
-        na.rm = TRUE
-      )
-    )
-
-  # Package-maximum pairs: secondary RQ1 comparison
-  rq1_max_pair_summary <- rq1_dataset |>
-    dplyr::filter(.data$pair_included_max) |>
-    dplyr::summarise(
-      n_pairs = dplyr::n(),
-      diagnostic_mean = mean(
-        .data$diagnostic_score,
-        na.rm = TRUE
-      ),
-      diagnostic_sd = stats::sd(
-        .data$diagnostic_score,
-        na.rm = TRUE
-      ),
-      remedial_max_mean = mean(
-        .data$remedial_score_max,
-        na.rm = TRUE
-      ),
-      remedial_max_sd = stats::sd(
-        .data$remedial_score_max,
-        na.rm = TRUE
-      ),
-      mean_score_change = mean(
-        .data$score_change_max,
-        na.rm = TRUE
-      ),
-      sd_score_change = stats::sd(
-        .data$score_change_max,
-        na.rm = TRUE
-      )
+      diagnostic_mean = mean(.data$diagnostic_score),
+      diagnostic_sd = stats::sd(.data$diagnostic_score),
+      remedial_mean = mean(.data$remedial_score_source),
+      remedial_sd = stats::sd(.data$remedial_score_source),
+      mean_score_change = mean(.data$score_change_source),
+      sd_score_change = stats::sd(.data$score_change_source)
     )
 
   # RQ1 pair inclusion counts
   rq1_pair_inclusion <- rq1_dataset |>
     dplyr::summarise(
       n_students = dplyr::n(),
-      n_source_pairs = sum(
-        .data$pair_included_source,
-        na.rm = TRUE
-      ),
-      n_source_excluded = sum(
-        !.data$pair_included_source,
-        na.rm = TRUE
-      ),
-      n_max_pairs = sum(
-        .data$pair_included_max,
-        na.rm = TRUE
-      ),
-      n_max_excluded = sum(
-        !.data$pair_included_max,
-        na.rm = TRUE
-      )
+      n_source_pairs = sum(.data$pair_included_source %in% TRUE),
+      n_source_excluded = sum(!(.data$pair_included_source %in% TRUE))
     )
 
   # RQ1 trajectory frequency
-  rq1_trajectory_frequency <- frequency_table(
-    rq1_dataset,
-    trajectory
-  )
+  rq1_trajectory_frequency <- rq1_dataset |>
+    dplyr::filter(.data$pair_included_source %in% TRUE) |>
+    dplyr::count(
+      .data$trajectory_source,
+      .drop = FALSE,
+      name = "n_students"
+    )
 
   # RQ1 source-score descriptive summary
   rq1_source_numeric_summary <- numeric_summary(
@@ -463,17 +363,6 @@ build_descriptive_results <- function(
         diagnostic_score,
         remedial_score_source,
         score_change_source
-      )
-  )
-
-  # RQ1 package-maximum descriptive summary
-  rq1_max_numeric_summary <- numeric_summary(
-    rq1_dataset |>
-      dplyr::filter(.data$pair_included_max) |>
-      dplyr::select(
-        diagnostic_score,
-        remedial_score_max,
-        score_change_max
       )
   )
 
@@ -565,11 +454,7 @@ build_descriptive_results <- function(
 
     rq1_source_pair_summary = rq1_source_pair_summary,
 
-    rq1_max_pair_summary = rq1_max_pair_summary,
-
     rq1_source_numeric_summary = rq1_source_numeric_summary,
-
-    rq1_max_numeric_summary = rq1_max_numeric_summary,
 
     rq1_trajectory_frequency = rq1_trajectory_frequency,
 
