@@ -9,7 +9,6 @@
 ############################################################
 
 # 1. Prepare visualization data -------------------------------------------
-
 prepare_rq1_visualization_data <- function(
   rq1_dataset,
   student_paired,
@@ -21,22 +20,7 @@ prepare_rq1_visualization_data <- function(
     "remedial_score_source",
     "score_change_source",
     "pair_included_source",
-    "package_score_a_valid",
-    "package_score_b_valid",
-    "package_score_c_valid",
-    "remedial_score_max",
-    "score_change_max",
-    "pair_included_max",
-    "trajectory"
-  )
-
-  required_student <- c(
-    "student_id",
-    "terminal_package",
-    "pair_included",
-    "n_answered_terminal",
-    "n_correct_terminal",
-    "score_remedial_terminal"
+    "trajectory_source"
   )
 
   validate_required_columns(
@@ -45,74 +29,28 @@ prepare_rq1_visualization_data <- function(
     "rq1_dataset"
   )
 
-  validate_required_columns(
-    student_paired,
-    required_student,
-    "student_paired"
-  )
-
   if (anyDuplicated(rq1_dataset$student_id)) {
     stop("rq1_dataset contains duplicate student IDs.")
   }
 
-  if (anyDuplicated(student_paired$student_id)) {
-    stop("student_paired contains duplicate student IDs.")
-  }
-
-  completion_data <- student_paired |>
-    dplyr::select(
-      student_id,
-      terminal_package,
-      pair_included,
-      n_answered_terminal,
-      n_correct_terminal,
-      score_remedial_terminal
-    ) |>
-    dplyr::mutate(
-      completion_rate = dplyr::if_else(
-        pair_included %in% TRUE,
-        n_answered_terminal / 10 * 100,
-        NA_real_
-      ),
-      accuracy_answered = dplyr::if_else(
-        pair_included %in% TRUE & n_answered_terminal > 0,
-        n_correct_terminal / n_answered_terminal * 100,
-        NA_real_
-      )
-    ) |>
-    dplyr::select(-pair_included)
-
   visualization_data <- rq1_dataset |>
-    dplyr::left_join(
-      completion_data,
-      by = "student_id"
-    ) |>
     dplyr::mutate(
-      terminal_package = factor(
-        terminal_package,
-        levels = c("A", "B", "C")
-      ),
-      trajectory = factor(
-        trajectory,
+      trajectory_source = factor(
+        .data$trajectory_source,
         levels = c("Naik", "Tetap", "Turun")
       )
     )
 
-  # Validate source-score pairs
-  if (sum(visualization_data$pair_included_source %in% TRUE) != 233L) {
+  n_source_pairs <- sum(
+    visualization_data$pair_included_source %in% TRUE
+  )
+
+  if (n_source_pairs != 233L) {
     stop(
       "Unexpected number of source-score pairs in visualization data."
     )
   }
 
-  # Validate package-maximum pairs
-  if (sum(visualization_data$pair_included_max %in% TRUE) != 308L) {
-    stop(
-      "Unexpected number of package-maximum pairs in visualization data."
-    )
-  }
-
-  # Validate source score change
   expected_source_change <-
     visualization_data$remedial_score_source -
     visualization_data$diagnostic_score
@@ -130,24 +68,6 @@ prepare_rq1_visualization_data <- function(
     stop("Source score change validation failed.")
   }
 
-  # Validate package maximum score change
-  expected_max_change <-
-    visualization_data$remedial_score_max -
-    visualization_data$diagnostic_score
-
-  if (
-    any(
-      abs(
-        visualization_data$score_change_max -
-          expected_max_change
-      ) >
-        1e-8,
-      na.rm = TRUE
-    )
-  ) {
-    stop("Package maximum score change validation failed.")
-  }
-
   visualization_data
 }
 
@@ -156,7 +76,9 @@ prepare_rq1_visualization_data <- function(
 
 plot_rq1_paired_scores <- function(data) {
   plot_data <- data |>
-    dplyr::filter(pair_included_source %in% TRUE) |>
+    dplyr::filter(
+      .data$pair_included_source %in% TRUE
+    ) |>
     dplyr::select(
       student_id,
       diagnostic_score,
@@ -172,24 +94,38 @@ plot_rq1_paired_scores <- function(data) {
     ) |>
     dplyr::mutate(
       assessment = factor(
-        assessment,
+        .data$assessment,
         levels = c(
           "diagnostic_score",
           "remedial_score_source"
         ),
         labels = c(
           "Diagnostic",
-          "Remedial source"
+          "Remedial"
         )
       )
+    )
+
+  mean_data <- plot_data |>
+    dplyr::group_by(.data$assessment) |>
+    dplyr::summarise(
+      n = sum(is.finite(.data$score)),
+      mean_score = mean(.data$score, na.rm = TRUE),
+      sd_score = stats::sd(.data$score, na.rm = TRUE),
+      se_score = .data$sd_score / sqrt(.data$n),
+      ci_lower = .data$mean_score -
+        stats::qt(0.975, df = .data$n - 1) * .data$se_score,
+      ci_upper = .data$mean_score +
+        stats::qt(0.975, df = .data$n - 1) * .data$se_score,
+      .groups = "drop"
     )
 
   ggplot2::ggplot(
     plot_data,
     ggplot2::aes(
-      x = assessment,
-      y = score,
-      group = student_id
+      x = .data$assessment,
+      y = .data$score,
+      group = .data$student_id
     )
   ) +
     ggplot2::geom_line(
@@ -198,20 +134,47 @@ plot_rq1_paired_scores <- function(data) {
       linewidth = 0.4
     ) +
     ggplot2::geom_point(
-      ggplot2::aes(color = assessment),
-      alpha = 0.35,
+      ggplot2::aes(color = .data$assessment),
+      alpha = 0.30,
       size = 1.5
     ) +
-    ggplot2::stat_summary(
-      ggplot2::aes(group = assessment, color = assessment),
-      fun = mean,
-      geom = "point",
-      size = 4
+    ggplot2::geom_line(
+      data = mean_data,
+      ggplot2::aes(
+        x = .data$assessment,
+        y = .data$mean_score,
+        group = 1
+      ),
+      inherit.aes = FALSE,
+      color = "black",
+      linewidth = 1.3
+    ) +
+    ggplot2::geom_errorbar(
+      data = mean_data,
+      ggplot2::aes(
+        x = .data$assessment,
+        ymin = .data$ci_lower,
+        ymax = .data$ci_upper
+      ),
+      inherit.aes = FALSE,
+      width = 0.10,
+      color = "black",
+      linewidth = 0.8
+    ) +
+    ggplot2::geom_point(
+      data = mean_data,
+      ggplot2::aes(
+        x = .data$assessment,
+        y = .data$mean_score,
+        color = .data$assessment
+      ),
+      inherit.aes = FALSE,
+      size = 4.5
     ) +
     ggplot2::scale_color_manual(
       values = c(
         "Diagnostic" = "#0072B2",
-        "Remedial source" = "#D55E00"
+        "Remedial" = "#D55E00"
       )
     ) +
     ggplot2::scale_y_continuous(
@@ -225,8 +188,9 @@ plot_rq1_paired_scores <- function(data) {
       y = "Score",
       color = "Assessment",
       caption = paste(
-        "Each line represents one student.",
-        "Larger points represent group means."
+        "Thin lines represent individual students.",
+        "Thick black line connects group means.",
+        "Error bars represent 95% confidence intervals."
       )
     ) +
     ggplot2::theme_minimal(base_size = 12) +
@@ -236,7 +200,6 @@ plot_rq1_paired_scores <- function(data) {
       panel.grid.minor = ggplot2::element_blank()
     )
 }
-
 
 # 3. Distribution of trajectories -----------------------------------------
 
@@ -772,27 +735,38 @@ plot_rq1_completion_score <- function(data) {
 
 
 # 7. Student trajectory distribution ------------------------------------
-
 plot_rq1_trajectories <- function(data) {
-  trajectory_summary <- data |>
-    dplyr::filter(!is.na(trajectory)) |>
-    dplyr::count(trajectory, .drop = FALSE) |>
+  plot_data <- data |>
+    dplyr::filter(
+      .data$pair_included_source %in% TRUE,
+      !is.na(.data$trajectory_source)
+    )
+
+  trajectory_summary <- plot_data |>
+    dplyr::count(
+      .data$trajectory_source,
+      .drop = FALSE
+    ) |>
     dplyr::mutate(
-      proportion = n / sum(n),
-      percentage = proportion * 100
+      proportion = .data$n / sum(.data$n),
+      percentage = .data$proportion * 100
     )
 
   ggplot2::ggplot(
     trajectory_summary,
-    ggplot2::aes(x = trajectory, y = percentage, fill = trajectory)
+    ggplot2::aes(
+      x = .data$trajectory_source,
+      y = .data$percentage,
+      fill = .data$trajectory_source
+    )
   ) +
     ggplot2::geom_col(width = 0.65) +
     ggplot2::geom_text(
       ggplot2::aes(
         label = paste0(
-          n,
+          .data$n,
           " (",
-          sprintf("%.1f", percentage),
+          sprintf("%.1f", .data$percentage),
           "%)"
         )
       ),
@@ -807,21 +781,20 @@ plot_rq1_trajectories <- function(data) {
       ),
       drop = FALSE
     ) +
-    ggplot2::scale_y_continuous(limits = c(0, 105), breaks = seq(0, 100, 20)) +
+    ggplot2::scale_y_continuous(
+      limits = c(0, 105),
+      breaks = seq(0, 100, 20)
+    ) +
     ggplot2::labs(
-      title = "Student Score Trajectories",
-      subtitle = paste(
-        "Based on Diagnostic-to-maximum Remedial package change",
-        "(n = 308)"
-      ),
+      title = "Diagnostic-to-Remedial Score Trajectories",
+      subtitle = "Based on 233 valid source-score pairs",
+      x = "Score trajectory",
+      y = "Students (%)",
+      fill = "Trajectory",
       caption = paste(
         "Trajectory is classified from the difference between",
-        "package maximum score and Diagnostic score.",
-        "Percentages use 308 valid pairs as the denominator."
-      ),
-      x = "Trajectory",
-      y = "Students (%)",
-      fill = "Trajectory"
+        "source Remedial score and Diagnostic score."
+      )
     ) +
     ggplot2::theme_minimal(base_size = 12) +
     ggplot2::theme(
@@ -830,7 +803,6 @@ plot_rq1_trajectories <- function(data) {
       panel.grid.minor = ggplot2::element_blank()
     )
 }
-
 
 # 8. Export RQ1 visualizations --------------------------------------------
 
@@ -854,33 +826,12 @@ export_rq1_visualizations <- function(
     rq1_results = rq1_results
   )
 
-  package_trajectory_summary <-
-    prepare_rq1_package_trajectory_summary(
-      rq1_dataset
-    )
-
   plots <- list(
     paired_scores = plot_rq1_paired_scores(
       visualization_data
     ),
 
     score_change = plot_rq1_score_change(
-      visualization_data
-    ),
-
-    package_trajectories = plot_rq1_package_trajectories(
-      package_trajectory_summary
-    ),
-
-    package_comparison = plot_rq1_package_comparison(
-      visualization_data
-    ),
-
-    completion_by_package = plot_rq1_completion_by_package(
-      visualization_data
-    ),
-
-    completion_score = plot_rq1_completion_score(
       visualization_data
     ),
 
@@ -892,20 +843,12 @@ export_rq1_visualizations <- function(
   filenames <- c(
     paired_scores = "rq1_paired_source_scores.png",
     score_change = "rq1_source_score_change_distribution.png",
-    package_trajectories = "rq1_package_score_trajectories.png",
-    package_comparison = "rq1_score_change_by_terminal_package.png",
-    completion_by_package = "rq1_completion_by_terminal_package.png",
-    completion_score = "rq1_completion_vs_terminal_score.png",
-    trajectories = "rq1_student_trajectories.png"
+    trajectories = "rq1_source_score_trajectories.png"
   )
 
   dimensions <- list(
     paired_scores = c(9, 6),
     score_change = c(8, 6),
-    package_trajectories = c(9, 6),
-    package_comparison = c(8, 6),
-    completion_by_package = c(8, 6),
-    completion_score = c(8, 6),
     trajectories = c(8, 6)
   )
 
@@ -935,8 +878,7 @@ export_rq1_visualizations <- function(
     list(
       plots = plots,
       paths = output_paths,
-      data = visualization_data,
-      package_trajectory_summary = package_trajectory_summary
+      data = visualization_data
     )
   )
 }

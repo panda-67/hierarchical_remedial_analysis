@@ -60,6 +60,8 @@ FUNCTION_MODULES <- c(
   "R/analysis/functions_rq2.R",
   "R/analysis/functions_rq3.R",
   "R/analysis/functions_visualization_rq1.R",
+  "R/analysis/functions_visualization_rq2.R",
+  "R/analysis/functions_visualization_rq3.R",
   "R/models/functions_model_common.R",
   "R/models/functions_model_rq2.R",
   "R/models/functions_model_rq3.R"
@@ -660,6 +662,34 @@ rq1_visualization_results <- export_rq1_visualizations(
 )
 
 cat("\nRQ1 visualizations exported.\n")
+
+cat("\n")
+cat("--------------------------------------------------\n")
+cat("              RQ2 VISUALIZATION                    \n")
+cat("--------------------------------------------------\n")
+
+RQ2_FIGURE_DIR <- file.path(DIR_FIGURES, "rq2")
+
+rq2_visualization_results <- export_rq2_visualizations(
+  rq2_results = model_results$rq2,
+  output_dir = RQ2_FIGURE_DIR
+)
+
+cat("\nRQ2 visualizations exported.\n")
+
+cat("\n")
+cat("--------------------------------------------------\n")
+cat("              RQ3 VISUALIZATION                    \n")
+cat("--------------------------------------------------\n")
+
+RQ3_FIGURE_DIR <- file.path(DIR_FIGURES, "rq3")
+
+rq3_visualization_results <- export_rq3_visualizations(
+  rq3_results = model_results$rq3,
+  output_dir = RQ3_FIGURE_DIR
+)
+
+cat("\nRQ3 visualizations exported.\n")
 
 cat("\n")
 cat("--------------------------------------------------\n")

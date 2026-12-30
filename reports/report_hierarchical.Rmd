@@ -22,13 +22,15 @@ knitr::opts_chunk$set(
   out.width = "90%", fig.align = "center"
 )
 options(knitr.kable.NA = "-", scipen = 999)
+
 suppressPackageStartupMessages({
   library(dplyr)
   library(knitr)
   library(lme4)
 })
 
-# All inputs are artifacts written by main.R (paths relative to reports/).
+# All inputs are artifacts written by main.R.
+# Paths are relative to the reports/ directory.
 read_artifact <- function(...) {
   path <- file.path("..", ...)
   if (!file.exists(path)) {
@@ -37,45 +39,94 @@ read_artifact <- function(...) {
   readRDS(path)
 }
 
-desc <- read_artifact("results", "tables", "descriptive", "descriptive_results.rds")
-rq1 <- read_artifact("results", "tables", "rq1", "rq1_results.rds")
-rq2 <- read_artifact("results", "models", "rq2", "rq2_results.rds")
-rq3 <- read_artifact("results", "models", "rq3", "rq3_results.rds")
-rq1_data <- read_artifact("data", "processed", "rq1_analysis_dataset.rds")
+desc <- read_artifact(
+  "results", "tables", "descriptive", "descriptive_results.rds"
+)
 
-analysis_attrition <- read_artifact("results", "diagnostics", "analysis_attrition_log.rds")
-attrition_log <- read_artifact("data", "interim", "attrition_log.rds")
-transformation_log <- read_artifact("data", "interim", "transformation_log.rds")
-provenance_log <- read_artifact("data", "interim", "provenance_log.rds")
+rq1 <- read_artifact(
+  "results", "tables", "rq1", "rq1_results.rds"
+)
+
+rq2 <- read_artifact(
+  "results", "models", "rq2", "rq2_results.rds"
+)
+
+rq3 <- read_artifact(
+  "results", "models", "rq3", "rq3_results.rds"
+)
+
+rq1_data <- read_artifact(
+  "data", "processed", "rq1_analysis_dataset.rds"
+)
+
+analysis_attrition <- read_artifact(
+  "results", "diagnostics", "analysis_attrition_log.rds"
+)
+
+attrition_log <- read_artifact(
+  "data", "interim", "attrition_log.rds"
+)
+
+transformation_log <- read_artifact(
+  "data", "interim", "transformation_log.rds"
+)
+
+provenance_log <- read_artifact(
+  "data", "interim", "provenance_log.rds"
+)
 
 show_table <- function(x, caption, digits = 3) {
   if (is.null(x) || !is.data.frame(x) || nrow(x) == 0) {
-    return(knitr::asis_output(paste0("\n*", caption, ": not available.*\n")))
+    return(
+      knitr::asis_output(
+        paste0("\n*", caption, ": not available.*\n")
+      )
+    )
   }
-  knitr::kable(x,
-    caption = caption, digits = digits, booktabs = TRUE,
-    row.names = FALSE, linesep = ""
+
+  knitr::kable(
+    x,
+    caption = caption,
+    digits = digits,
+    booktabs = TRUE,
+    row.names = FALSE,
+    linesep = ""
   )
 }
 
-show_figure <- function(file) {
-  path <- file.path("..", "results", "figures", "rq1", file)
+show_figure <- function(file, analysis = "rq1") {
+  path <- file.path(
+    "..", "results", "figures", analysis, file
+  )
+
   if (file.exists(path)) {
     knitr::include_graphics(path)
   } else {
-    knitr::asis_output(paste0("\n*Figure not found: ", file, "*\n"))
+    knitr::asis_output(
+      paste0("\n*Figure not found: ", path, "*\n")
+    )
   }
 }
 
-fmt_p <- function(p) ifelse(p < 0.001, "< 0.001", sprintf("= %.3f", p))
+fmt_p <- function(p) {
+  ifelse(p < 0.001, "< 0.001", sprintf("= %.3f", p))
+}
 
 or_table <- function(x, caption) {
   show_table(
-    x |> select(any_of(c(
-      "term", "estimate", "conf.low", "conf.high",
-      "statistic", "p.value"
-    ))) |>
-      mutate(across(any_of("p.value"), ~ format.pval(.x, digits = 3, eps = 0.001))),
+    x |>
+      select(
+        any_of(c(
+          "term", "estimate", "conf.low", "conf.high",
+          "statistic", "p.value"
+        ))
+      ) |>
+      mutate(
+        across(
+          any_of("p.value"),
+          ~ format.pval(.x, digits = 3, eps = 0.001)
+        )
+      ),
     caption
   )
 }
@@ -87,129 +138,203 @@ or_table <- function(x, caption) {
 
 ```{r}
 show_table(
-  desc$inventory$file_inventory |> count(across(any_of(c("source_type", "attempt", "topic")))),
+  desc$inventory$file_inventory |>
+    count(across(any_of(c("source_type", "attempt", "topic")))),
   "Discovered source files"
 )
-show_table(desc$transformation$dataset_dimensions, "Rows at each pipeline stage")
+
+show_table(
+  desc$transformation$dataset_dimensions,
+  "Rows at each pipeline stage"
+)
 ```
 
-## Diagnostic Eligibility and Adaptive Progression
+## Diagnostic Eligibility and Adaptive Item Routing
 
 ```{r}
-show_table(desc$adaptive$diagnostic_eligibility, "Diagnostic result and remedial eligibility")
-show_table(desc$adaptive$package_status, "Package progress status")
-show_table(desc$adaptive$package_pass_status, "Package pass status")
-show_table(desc$adaptive$progression_status, "Participation status")
-show_table(desc$adaptive$anomaly_summary, "Adaptive progression anomalies")
+show_table(
+  desc$adaptive$diagnostic_eligibility,
+  "Diagnostic result and remedial eligibility"
+)
+
+show_table(
+  desc$adaptive$anomaly_summary,
+  "Adaptive item-routing anomalies"
+)
 ```
 
 ## Score and Predictor Summaries
 
 ```{r}
-show_table(desc$analysis$rq1_source_numeric_summary, "Scores: source-score pairs", 2)
-show_table(desc$analysis$rq1_max_numeric_summary, "Scores: package-maximum pairs", 2)
+show_table(
+  desc$analysis$rq1_source_numeric_summary,
+  "Diagnostic and source Remedial score summaries",
+  2
+)
+
 show_table(
   desc$analysis$rq2_student_predictor_summary,
-  "Student-level predictors in the RQ2 dataset", 2
+  "Student-level predictors in the RQ2 dataset",
+  2
 )
-show_table(desc$analysis$rq2_numeric_summary, "Item-level variables in the RQ2 dataset", 2)
-show_table(desc$analysis$rq2_correctness_frequency, "Response correctness in the RQ2 dataset")
-show_table(desc$analysis$rq2_item_duration_by_package, "Item duration by package", 2)
+
+show_table(
+  desc$analysis$rq2_numeric_summary,
+  "Item-level variables in the RQ2 dataset",
+  2
+)
+
+show_table(
+  desc$analysis$rq2_correctness_frequency,
+  "Response correctness in the RQ2 dataset"
+)
+
+show_table(
+  desc$analysis$rq2_item_duration_by_package,
+  "Item duration by response attempt",
+  2
+)
 ```
 
 # RQ1: Diagnostic-to-Remedial Score Change
 
 *How do students' scores change from the Diagnostic to the Remedial assessment, overall and individually?*
 
-The primary comparison uses the **source Remedial score** recorded in the Excel files. The **maximum valid package score** is a secondary basis, used for individual trajectories.
+The primary comparison uses the **source Remedial score** (`skor`) recorded in the original Remedial Excel files. The analysis does not reconstruct the Remedial score from package A, B, and C responses.
 
 ```{r}
-show_table(desc$analysis$rq1_pair_inclusion, "Pair inclusion by score basis")
-show_table(rq1$descriptive, "Score distributions (all available values per variable)", 2)
+show_table(
+  desc$analysis$rq1_pair_inclusion,
+  "Pair inclusion for the source-score comparison"
+)
+
+show_table(
+  rq1$descriptive,
+  "Score distributions",
+  2
+)
 ```
 
-## Paired Score Change (Source Score)
+## Paired Score Change
 
 ```{r}
 tt <- rq1$paired_t_test
 wx <- rq1$wilcoxon_test
 ```
 
-Across `r tt$n` pairs, the mean change (Remedial minus Diagnostic) was **`r sprintf("%.2f", tt$mean_difference)` points** (95% CI `r sprintf("%.2f", tt$conf_low)` to `r sprintf("%.2f", tt$conf_high)`; paired t-test $p$ `r fmt_p(tt$p_value)`). The Wilcoxon signed-rank test gave $p$ `r fmt_p(wx$p_value)`.
+Across `r tt$n` valid pairs, the mean change (Remedial minus Diagnostic) was **`r sprintf("%.2f", tt$mean_difference)` points** (95% CI `r sprintf("%.2f", tt$conf_low)` to `r sprintf("%.2f", tt$conf_high)`; paired t-test $p$ `r fmt_p(tt$p_value)`). The Wilcoxon signed-rank test gave $p$ `r fmt_p(wx$p_value)`.
 
 ```{r}
-show_table(rq1$normality, "Normality of paired differences")
-show_table(tt |> select(-any_of("difference_definition")), "Paired t-test")
+show_table(
+  rq1$normality,
+  "Normality of paired differences"
+)
+
+show_table(
+  tt |> select(-any_of("difference_definition")),
+  "Paired t-test"
+)
+
 show_table(
   wx |> select(-any_of(c("difference_definition", "estimate_type"))),
   "Wilcoxon signed-rank test"
 )
-show_table(rq1$effect_sizes |> select(effect_size, estimate, n), "Effect sizes")
+
+show_table(
+  rq1$effect_sizes |> select(effect_size, estimate, n),
+  "Effect sizes"
+)
+
 show_figure("rq1_paired_source_scores.png")
 show_figure("rq1_source_score_change_distribution.png")
 ```
 
-## Individual Trajectories (Maximum Package Score)
+## Individual Score Trajectories
 
-Trajectories are classified as *Naik* (increase), *Tetap* (no change), or *Turun* (decrease).
+Trajectories are classified as *Naik* (increase), *Tetap* (no change), or *Turun* (decrease), based on the source Remedial score relative to the Diagnostic score.
 
 ```{r}
-show_table(rq1$trajectories$summary, "Trajectory summary", 2)
-show_figure("rq1_student_trajectories.png")
-show_figure("rq1_package_score_trajectories.png")
-show_figure("rq1_score_change_by_terminal_package.png")
-show_figure("rq1_completion_by_terminal_package.png")
-show_figure("rq1_completion_vs_terminal_score.png")
+show_table(
+  rq1$trajectories$summary,
+  "Source-score trajectory summary"
+)
+
+show_figure("rq1_source_score_trajectories.png")
 ```
 
-**Interpretation limits.** These are observed score changes, not causal effects. The assessments differ in length and have not been shown to be psychometrically equivalent. Unanswered items lower package scores, and Packages B and C are taken only by a selected group.
+**Interpretation limits.** These are observed score changes, not causal effects. The assessments differ in length and have not been shown to be psychometrically equivalent. The analysis uses the recorded source Remedial score; it does not treat package A, B, and C as successive full-assessment stages.
 
 # RQ2: Predictors of Correct Remedial Responses
 
 *How are Diagnostic score, Diagnostic duration, and item response duration associated with the probability of a correct Remedial response?*
 
-For student $i$ and package-item $j$:
+For student \(i\) and item \(j\):
 
-$$\text{logit}\,P(Y_{ij}=1) = \beta_0 + \beta_1 X_{1i} + \beta_2 X_{2i} + \beta_3 X_{3ij} + u_i + v_j,$$
+\[
+\text{logit}\,P(Y_{ij}=1) =
+\beta_0 + \beta_1 X_{1i} + \beta_2 X_{2i} +
+\beta_3 X_{3ij} + u_i + v_j,
+\]
 
-$$u_i \sim N(0, \sigma_u^2), \qquad v_j \sim N(0, \sigma_v^2),$$
+\[
+u_i \sim N(0, \sigma_u^2), \qquad
+v_j \sim N(0, \sigma_v^2),
+\]
 
-where $X_1$ is Diagnostic score, $X_2$ Diagnostic duration, and $X_3$ item response duration, all standardized. Items are identified by package and item number (`package_item`).
+where \(X_1\) is Diagnostic score, \(X_2\) is Diagnostic duration, and \(X_3\) is item response duration. All three predictors are standardized. Student and item are included as crossed random-intercept grouping factors. Package A, B, and C identify response attempts; they are not separate item levels.
 
 ## Predictor Screening
 
 ```{r}
-show_table(rq2$screening$distribution, "Predictor distributions", 2)
 show_table(
-  as.data.frame(rq2$screening$correlation) |> tibble::rownames_to_column("predictor"),
+  rq2$screening$distribution,
+  "Predictor distributions",
+  2
+)
+
+show_table(
+  as.data.frame(rq2$screening$correlation) |>
+    tibble::rownames_to_column("predictor"),
   "Spearman correlations between predictors"
 )
 ```
 
 ## Model Comparison
 
-The Null, Attempt (Diagnostic predictors), and Learning (primary) models use the same observations.
+The Null, Attempt, and Learning models use the same observations. The Attempt model includes the Diagnostic predictors, while the Learning model additionally includes item response duration.
 
 ```{r}
-show_table(rq2$model_summary, "Model fit summary", 2)
 show_table(
-  as.data.frame(rq2$comparison) |> tibble::rownames_to_column("model"),
+  rq2$model_summary,
+  "Model fit summary",
+  2
+)
+
+show_table(
+  as.data.frame(rq2$comparison) |>
+    tibble::rownames_to_column("model"),
   "Likelihood-ratio comparison"
 )
 ```
 
 ## Primary Model: Odds Ratios
 
-Each odds ratio refers to a one-standard-deviation increase in the predictor, holding the others constant.
+Each odds ratio refers to a one-standard-deviation increase in the predictor, holding the other predictors constant.
 
 ```{r}
-or_table(rq2$odds_ratios, "Fixed effects of the Learning model (odds-ratio scale)")
+or_table(
+  rq2$odds_ratios,
+  "Fixed effects of the Learning model (odds-ratio scale)"
+)
 ```
 
 ```{r results="asis"}
-effects <- rq2$odds_ratios |> filter(term != "(Intercept)")
+effects <- rq2$odds_ratios |>
+  filter(term != "(Intercept)")
+
 for (k in seq_len(nrow(effects))) {
   e <- effects[k, ]
+
   verdict <- if (e$conf.low > 1) {
     "associated with higher odds of a correct response"
   } else if (e$conf.high < 1) {
@@ -217,6 +342,7 @@ for (k in seq_len(nrow(effects))) {
   } else {
     "not clearly associated with the odds of a correct response"
   }
+
   cat(sprintf(
     "- `%s`: OR = %.2f (95%% CI %.2f to %.2f), %s.\n",
     e$term, e$estimate, e$conf.low, e$conf.high, verdict
@@ -224,24 +350,52 @@ for (k in seq_len(nrow(effects))) {
 }
 ```
 
+```{r}
+show_figure(
+  "rq2_odds_ratios.png",
+  analysis = "rq2"
+)
+
+show_figure(
+  "rq2_calibration.png",
+  analysis = "rq2"
+)
+
+show_figure(
+  "rq2_marginal_effects.png",
+  analysis = "rq2"
+)
+```
+
 ## Model Diagnostics
 
 ```{r}
 d <- rq2$diagnostics
+
 show_table(
   tibble::tibble(
     diagnostic = c(
-      "Optimizer code (0 = converged)", "Singular fit (1 = yes)",
-      "DHARMa uniformity p", "DHARMa dispersion p", "DHARMa outliers p"
+      "Optimizer code (0 = converged)",
+      "Singular fit (1 = yes)",
+      "DHARMa uniformity p",
+      "DHARMa dispersion p",
+      "DHARMa outliers p"
     ),
     value = c(
-      as.numeric(d$convergence$opt), as.numeric(d$singularity),
-      d$uniformity$p.value, d$dispersion$p.value, d$outliers$p.value
+      as.numeric(d$convergence$opt),
+      as.numeric(d$singularity),
+      d$uniformity$p.value,
+      d$dispersion$p.value,
+      d$outliers$p.value
     )
   ),
   "Primary model diagnostics"
 )
-show_table(as.data.frame(d$collinearity), "Collinearity")
+
+show_table(
+  as.data.frame(d$collinearity),
+  "Collinearity"
+)
 ```
 
 ```{r results="asis"}
@@ -254,10 +408,19 @@ if (is.data.frame(rq2$calibration)) {
 ## Sensitivity Analyses
 
 ```{r}
-or_table(rq2$sensitivity$log_duration_odds_ratios, "Log-transformed durations")
-or_table(rq2$package_adjusted_odds_ratios, "Package-adjusted model")
+or_table(
+  rq2$sensitivity$log_duration_odds_ratios,
+  "Log-transformed durations"
+)
+
+or_table(
+  rq2$package_adjusted_odds_ratios,
+  "Package-adjusted model"
+)
+
 show_table(
-  as.data.frame(rq2$package_adjusted_comparison) |> tibble::rownames_to_column("model"),
+  as.data.frame(rq2$package_adjusted_comparison) |>
+    tibble::rownames_to_column("model"),
   "Learning versus package-adjusted model"
 )
 ```
@@ -266,71 +429,130 @@ show_table(
 
 *How much variation remains between students and between items after accounting for the three predictors?*
 
-RQ3 reuses the RQ2 Null and Learning models. Variance shares are on the latent logistic scale, with residual variance $\pi^2/3$.
+RQ3 reuses the Null and Learning models from RQ2. Variance shares are calculated on the latent logistic scale, with residual variance \(\pi^2/3\).
 
 ```{r}
-show_table(rq3$variance_components, "Random-effect variances (Learning model)")
-show_table(rq3$icc, "Intraclass correlation coefficients")
-show_table(rq3$variance_partition_null, "Variance partition: Null model")
-show_table(rq3$variance_partition_learning, "Variance partition: Learning model")
-show_table(rq3$variance_comparison, "Change in variance from Null to Learning model")
+show_table(
+  rq3$variance_components,
+  "Random-effect variances (Learning model)"
+)
+
+show_table(
+  rq3$icc,
+  "Intraclass correlation coefficients"
+)
+
+show_table(
+  rq3$variance_partition_null,
+  "Variance partition: Null model"
+)
+
+show_table(
+  rq3$variance_partition_learning,
+  "Variance partition: Learning model"
+)
+
+show_table(
+  rq3$variance_comparison,
+  "Change in variance from Null to Learning model"
+)
 ```
 
 ```{r results="asis"}
 for (k in seq_len(nrow(rq3$icc))) {
   cat(sprintf(
     "- `%s` accounts for %.1f%% of latent-scale variance.\n",
-    rq3$icc$grouping_factor[k], rq3$icc$icc_percent[k]
+    rq3$icc$grouping_factor[k],
+    rq3$icc$icc_percent[k]
   ))
 }
 ```
 
-## Distribution of Random Intercepts
+## Random-Effect Variance and Variance Partition
 
-```{r fig.width=7, fig.height=3.5}
-par(mfrow = c(1, length(unique(rq3$random_effects$grouping_factor))))
-for (g in unique(rq3$random_effects$grouping_factor)) {
-  hist(rq3$random_effects$random_intercept[rq3$random_effects$grouping_factor == g],
-    main = g, xlab = "Random intercept (log-odds)"
-  )
-}
+```{r}
+show_figure(
+  "rq3_variance_components.png",
+  analysis = "rq3"
+)
+
+show_figure(
+  "rq3_variance_partition.png",
+  analysis = "rq3"
+)
+```
+
+## Student and Item Random Intercepts
+
+The caterpillar plots display conditional modes of the random intercepts and their approximate 95% intervals. These estimates are conditional, partially pooled estimates; they should not be interpreted as standalone student ability scores or item difficulty scores.
+
+```{r}
+show_figure(
+  "rq3_student_random_effects.png",
+  analysis = "rq3"
+)
+
+show_figure(
+  "rq3_item_random_effects.png",
+  analysis = "rq3"
+)
 ```
 
 # Attrition
 
-Student-level and response-level counts are different units and should not be added together.
+Student-level and response-level counts represent different units of analysis and should not be added together.
 
 ## Pipeline Attrition
 
 ```{r}
 show_table(
   attrition_log |>
-    select(attrition_id, unit, observations_before, observations_after, observations_excluded),
+    select(
+      attrition_id,
+      unit,
+      observations_before,
+      observations_after,
+      observations_excluded
+    ),
   "Attrition by stage"
 )
 ```
 
 ```{r results="asis"}
-cat(sprintf(
-  "- **%s**: %s. %s\n", attrition_log$attrition_id,
-  sub("\\.$", "", attrition_log$criterion), attrition_log$rationale
-))
+for (k in seq_len(nrow(attrition_log))) {
+  cat(sprintf(
+    "- **%s**: %s. %s\n",
+    attrition_log$attrition_id[k],
+    sub("\\.$", "", attrition_log$criterion[k]),
+    attrition_log$rationale[k]
+  ))
+}
 ```
 
 ## Analysis-Specific Exclusions
 
 ```{r}
 show_table(
-  rq1_data |> filter(!(pair_included_source %in% TRUE)) |>
-    count(pair_exclusion_reason_source, name = "students"),
-  "RQ1 exclusions: primary source-score comparison"
+  rq1_data |>
+    filter(!(pair_included_source %in% TRUE)) |>
+    count(
+      pair_exclusion_reason_source,
+      name = "students"
+    ),
+  "RQ1 exclusions: source-score comparison"
 )
+
 show_table(
   analysis_attrition |>
-    mutate(reason = sub("[.;:]? *Student: .*$", "", reason)) |>
+    mutate(
+      reason = sub("[.;:]? *Student: .*$", "", reason)
+    ) |>
     group_by(RQ, stage, reason) |>
-    summarise(n_observations = sum(n_observations), .groups = "drop"),
-  "RQ1 (maximum score) and RQ2 attrition, aggregated without student IDs"
+    summarise(
+      n_observations = sum(n_observations),
+      .groups = "drop"
+    ),
+  "RQ1 and RQ2 analysis-specific attrition"
 )
 ```
 
@@ -341,16 +563,26 @@ show_table(
 ```{r}
 show_table(
   transformation_log |>
-    select(transformation_id, dataset, input_rows, output_rows, unit),
+    select(
+      transformation_id,
+      dataset,
+      input_rows,
+      output_rows,
+      unit
+    ),
   "Transformations"
 )
 ```
 
 ```{r results="asis"}
-cat(sprintf(
-  "- **%s**: %s. %s\n", transformation_log$transformation_id,
-  sub("\\.$", "", transformation_log$transformation), transformation_log$rule
-))
+for (k in seq_len(nrow(transformation_log))) {
+  cat(sprintf(
+    "- **%s**: %s. %s\n",
+    transformation_log$transformation_id[k],
+    sub("\\.$", "", transformation_log$transformation[k]),
+    transformation_log$rule[k]
+  ))
+}
 ```
 
 ## Provenance Log
@@ -359,7 +591,14 @@ Run ID: `r paste(unique(provenance_log$run_id), collapse = ", ")`
 
 ```{r}
 show_table(
-  provenance_log |> select(stage, dataset, input_rows, output_rows, status),
+  provenance_log |>
+    select(
+      stage,
+      dataset,
+      input_rows,
+      output_rows,
+      status
+    ),
   "Pipeline stages"
 )
 ```
