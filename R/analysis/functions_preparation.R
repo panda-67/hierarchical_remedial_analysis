@@ -476,54 +476,117 @@ build_analysis_attrition_log <- function(
 
 # 5. Main Analysis Preparation ---------------------------------------------
 
+# 5. Main Analysis Preparation ---------------------------------------------
+
 prepare_analysis_datasets <- function(
   student_paired,
-  remedial_long
+  remedial_long,
+  expected_students = 233L
 ) {
-  message("\nPreparing RQ1 analysis dataset...")
+  message("\nPreparing analysis population...")
 
-  rq1_dataset <- prepare_rq1_dataset(
+  # 1. Identify valid source-score pairs from the full cohort.
+  rq1_candidate_dataset <- prepare_rq1_dataset(
     student_paired = student_paired
   )
 
+  # 2. Establish the common analysis population.
+  valid_student_ids <- rq1_candidate_dataset |>
+    dplyr::filter(
+      .data$pair_included_source %in% TRUE
+    ) |>
+    dplyr::pull(.data$student_id) |>
+    unique()
+
+  if (length(valid_student_ids) != expected_students) {
+    stop(
+      "Unexpected analysis population: expected ",
+      expected_students,
+      " students, found ",
+      length(valid_student_ids),
+      ".",
+      call. = FALSE
+    )
+  }
+
+  # 3. Final RQ1 dataset: valid paired students only.
+  rq1_dataset <- rq1_candidate_dataset |>
+    dplyr::filter(
+      .data$student_id %in% valid_student_ids
+    )
+
+  # 4. Restrict Remedial responses to the same population.
+  remedial_long_analysis <- remedial_long |>
+    dplyr::filter(
+      .data$student_id %in% valid_student_ids
+    )
+
+  # 5. Prepare RQ2 using the restricted population.
   message("\nPreparing RQ2 analysis dataset...")
 
   rq2_dataset <- prepare_rq2_dataset(
-    remedial_long = remedial_long
+    remedial_long = remedial_long_analysis
   )
 
+  # 6. Population integrity checks.
+  if (dplyr::n_distinct(rq1_dataset$student_id) != expected_students) {
+    stop("RQ1 population validation failed.", call. = FALSE)
+  }
+
+  if (!all(unique(rq2_dataset$student_id) %in% valid_student_ids)) {
+    stop(
+      "RQ2 contains students outside the analysis population.",
+      call. = FALSE
+    )
+  }
+
+  if (
+    !setequal(
+      unique(rq1_dataset$student_id),
+      valid_student_ids
+    )
+  ) {
+    stop("RQ1 student IDs do not match the analysis population.", call. = FALSE)
+  }
+
+  # 7. Preserve the full RQ1 candidate dataset for attrition reporting.
   attrition_log <- build_analysis_attrition_log(
     student_paired = student_paired,
-    remedial_long = remedial_long,
-    rq1_dataset = rq1_dataset,
+    remedial_long = remedial_long_analysis,
+    rq1_dataset = rq1_candidate_dataset,
     rq2_dataset = rq2_dataset
   )
 
-  message("\nAnalysis dataset preparation completed.")
-
-  message(
-    "RQ1 source score pairs: ",
-    sum(rq1_dataset$pair_included_source, na.rm = TRUE)
+  # 8. Add explicit population selection record.
+  population_attrition <- tibble::tibble(
+    RQ = "ALL",
+    stage = "population_selection",
+    reason = "Valid Diagnostic and source Remedial score pairs",
+    n_observations = nrow(student_paired) - expected_students
   )
 
-  message(
-    "RQ1 source score available: ",
-    sum(!is.na(rq1_dataset$remedial_score_source))
+  attrition_log <- dplyr::bind_rows(
+    population_attrition,
+    attrition_log
   )
 
+  message("\nAnalysis population established.")
+  message("Valid students: ", length(valid_student_ids))
+  message("RQ1 observations: ", nrow(rq1_dataset))
   message(
-    "RQ1 source score pairs: ",
-    sum(rq1_dataset$pair_included_source, na.rm = TRUE)
+    "RQ2 observations: ",
+    nrow(rq2_dataset)
   )
-
-  message("RQ1 dataset observations: ", nrow(rq1_dataset))
-
-  message("RQ2 observations: ", nrow(rq2_dataset))
-
-  message("RQ2 observations: ", nrow(rq2_dataset))
+  message(
+    "RQ2 unique students: ",
+    dplyr::n_distinct(rq2_dataset$student_id)
+  )
 
   list(
+    valid_student_ids = valid_student_ids,
+    rq1_candidate_dataset = rq1_candidate_dataset,
     rq1_dataset = rq1_dataset,
+    remedial_long = remedial_long_analysis,
     rq2_dataset = rq2_dataset,
     attrition_log = attrition_log
   )
@@ -602,7 +665,6 @@ validate_exported_dataset <- function(
 
 
 # VALIDATE ALL ANALYSIS EXPORTS ---------------------------
-
 validate_analysis_exports <- function(
   rq1_dataset,
   rq2_dataset,
@@ -643,7 +705,7 @@ validate_analysis_exports <- function(
   )
 
   # Expected dataset row counts
-  expected_rows <- c(rq1 = 468L, rq2 = 5325L, attrition = 18L)
+  expected_rows <- c(rq1 = 232L, rq2 = 4628L, attrition = 19L)
 
   observed_rows <- stats::setNames(
     validation_results$observations,
@@ -663,13 +725,21 @@ validate_analysis_exports <- function(
   }
 
   # Expected RQ1 analysis pair counts
-  expected_rq1_pairs <- c(source = 233L)
+  expected_rq1_pairs <- c(source = 232L)
 
   observed_rq1_pairs <- c(
-    source = sum(rq1_dataset$pair_included_source, na.rm = TRUE)
+    source = sum(
+      rq1_dataset$pair_included_source,
+      na.rm = TRUE
+    )
   )
 
-  if (!identical(as.integer(observed_rq1_pairs), unname(expected_rq1_pairs))) {
+  if (
+    !identical(
+      as.integer(observed_rq1_pairs),
+      unname(expected_rq1_pairs)
+    )
+  ) {
     stop(
       "RQ1 source paired observation count does not match expectations.",
       call. = FALSE

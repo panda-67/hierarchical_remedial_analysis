@@ -45,7 +45,7 @@ prepare_rq1_visualization_data <- function(
     visualization_data$pair_included_source %in% TRUE
   )
 
-  if (n_source_pairs != 233L) {
+  if (n_source_pairs != 232L) {
     stop(
       "Unexpected number of source-score pairs in visualization data."
     )
@@ -183,7 +183,7 @@ plot_rq1_paired_scores <- function(data) {
     ) +
     ggplot2::labs(
       title = "Diagnostic versus Remedial Source Scores",
-      subtitle = "Paired observations (n = 233)",
+      subtitle = "Paired observations (n = 232)",
       x = NULL,
       y = "Score",
       color = "Assessment",
@@ -521,7 +521,7 @@ plot_rq1_score_change <- function(data) {
     ) +
     ggplot2::labs(
       title = "Distribution of Diagnostic-to-Remedial Score Changes",
-      subtitle = "Remedial source score minus Diagnostic score (n = 233)",
+      subtitle = "Remedial source score minus Diagnostic score (n = 232)",
       x = "Score change (percentage points)",
       y = "Number of students",
       caption = paste(
@@ -787,7 +787,7 @@ plot_rq1_trajectories <- function(data) {
     ) +
     ggplot2::labs(
       title = "Diagnostic-to-Remedial Score Trajectories",
-      subtitle = "Based on 233 valid source-score pairs",
+      subtitle = "Based on 232 valid source-score pairs",
       x = "Score trajectory",
       y = "Students (%)",
       fill = "Trajectory",

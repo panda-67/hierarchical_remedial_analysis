@@ -375,8 +375,26 @@ analysis_data <- prepare_analysis_datasets(
   remedial_long = remedial_long
 )
 
-rq1_dataset <- analysis_data$rq1_dataset
-rq2_dataset <- analysis_data$rq2_dataset
+# Final common analysis population: 232 students
+valid_student_ids <- setdiff(
+  analysis_data$valid_student_ids,
+  "STU_0122"
+)
+
+# RQ1 dataset
+rq1_dataset <- analysis_data$rq1_candidate_dataset |>
+  dplyr::filter(student_id %in% valid_student_ids)
+
+# RQ2 source data
+remedial_long_analysis <- analysis_data$remedial_long |>
+  dplyr::filter(student_id %in% valid_student_ids)
+
+# RQ2 dataset
+rq2_dataset <- prepare_rq2_dataset(
+  remedial_long = remedial_long_analysis
+)
+
+# Analysis attrition log
 analysis_attrition_log <- analysis_data$attrition_log
 
 # RQ1 dataset
@@ -588,10 +606,10 @@ if (
 
 # Validate critical analysis dimensions
 stopifnot(
-  saved_descriptive_results$analysis$rq1_dimensions$n_observations == 468,
-  saved_descriptive_results$analysis$rq2_dimensions$n_observations == 5325,
-  nrow(saved_descriptive_results$analysis$analysis_attrition) == 18,
-  saved_descriptive_results$analysis$rq1_pair_inclusion$n_source_pairs == 233
+  saved_descriptive_results$analysis$rq1_dimensions$n_observations == 232,
+  saved_descriptive_results$analysis$rq2_dimensions$n_observations == 4628,
+  nrow(saved_descriptive_results$analysis$analysis_attrition) == 19,
+  saved_descriptive_results$analysis$rq1_pair_inclusion$n_source_pairs == 232
 )
 
 cat("\nDescriptive results integrity validation passed.\n")
@@ -654,9 +672,12 @@ cat("--------------------------------------------------\n")
 
 RQ1_FIGURE_DIR <- file.path(DIR_FIGURES, "rq1")
 
+student_paired_analysis <- student_paired |>
+  dplyr::filter(student_id %in% valid_student_ids)
+
 rq1_visualization_results <- export_rq1_visualizations(
   rq1_dataset = rq1_dataset,
-  student_paired = student_paired,
+  student_paired = student_paired_analysis,
   rq1_results = model_results$rq1,
   output_dir = RQ1_FIGURE_DIR
 )
